@@ -1,0 +1,41 @@
+# --- Rust build output ---
+/target/
+**/*.rs.bk
+*.pdb
+
+# --- Futásidejű adatbázis és riportok ---
+# Az alkalmazás induláskor maga hozza létre a data/ könyvtárat és az
+# adatbázist, ezért ezek nem kerülnek a verziókövetésbe.
+/data/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.sqlite-journal
+
+# --- Import/export átmeneti fájlok ---
+/export/
+*.csv.tmp
+
+# --- Környezeti változók, titkok ---
+.env
+.env.*
+!.env.example
+
+# --- Szerkesztő / IDE ---
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+.idea/
+*.swp
+*.swo
+*~
+
+# --- Operációs rendszer ---
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.DS_Store
+
+# --- Egyéb ---
+*.log

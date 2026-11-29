@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prometheus Könyvtár</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo">📚</span>
+    <div>
+      <strong data-i18n="app_name">Prometheus Könyvtár</strong>
+      <small data-i18n="app_tagline">Könyvtárkezelő rendszer</small>
+    </div>
+  </div>
+
+  <nav class="tabs" id="tabs">
+    <button class="tab" data-view="dashboard" data-i18n="nav_dashboard">Irányítópult</button>
+    <button class="tab" data-view="catalog" data-i18n="nav_catalog">Katalógus</button>
+    <button class="tab" data-view="circulation" data-i18n="nav_circulation">Kölcsönzés</button>
+    <button class="tab" data-view="members" data-i18n="nav_members">Olvasók</button>
+    <button class="tab" data-view="reports" data-i18n="nav_reports">Riportok</button>
+    <button class="tab" data-view="import" data-i18n="nav_import">Import / Export</button>
+    <button class="tab" data-view="settings" data-i18n="nav_settings">Beállítások</button>
+  </nav>
+
+  <div class="lang-switch" id="lang-switch" role="group" aria-label="Language"></div>
+</header>
+
+<main id="view" class="view">
+  <p class="loading" data-i18n="loading">Betöltés…</p>
+</main>
+
+<div id="toast" class="toast" hidden></div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

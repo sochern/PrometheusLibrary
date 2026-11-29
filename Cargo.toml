@@ -1,0 +1,68 @@
+[package]
+name = "prometheus-library"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+description = "Többnyelvű (hu/uk/en) könyvtárkezelő rendszer – Axum + SQLite (FTS5)"
+authors = ["Prometheus Library Projekt"]
+license = "MIT"
+default-run = "prometheus-library"
+
+[lib]
+name = "prometheus_library"
+path = "src/lib.rs"
+
+[[bin]]
+name = "prometheus-library"
+path = "src/main.rs"
+
+[dependencies]
+axum = { version = "0.8", features = ["macros", "multipart"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "signal"] }
+tower = "0.5"
+tower-http = { version = "0.6", features = [
+    "fs",
+    "trace",
+    "compression-gzip",
+    "cors",
+    "limit",
+] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+csv = "1.3"
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+sqlx = { version = "0.8", default-features = false, features = [
+    "runtime-tokio",
+    "sqlite",
+    "chrono",
+    "uuid",
+    "json",
+    "migrate",
+    "macros",
+] }
+thiserror = "2"
+anyhow = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+rust-embed = "8"
+mime_guess = "2"
+encoding_rs = "0.8"
+open = "5"
+
+[target.'cfg(windows)'.dependencies]
+tray-icon = "0.27"
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true

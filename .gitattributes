@@ -1,0 +1,34 @@
+# Alapértelmezés: a szöveges fájlok normalizálása a repóban LF-re.
+* text=auto eol=lf
+
+# Rust és konfigurációs fájlok
+*.rs      text eol=lf
+*.toml    text eol=lf
+*.md      text eol=lf
+*.sql     text eol=lf
+*.json    text eol=lf
+*.yml     text eol=lf
+*.yaml    text eol=lf
+
+# A webes felület fájljai
+*.html    text eol=lf
+*.css     text eol=lf
+*.js      text eol=lf
+
+# A minta CSV CRLF-es, és az importáló mindkettőt kezeli – hagyjuk békén,
+# hogy a git ne írja át a bájtjait.
+*.csv     -text
+
+# Bináris fájlok – soha ne próbálja szövegként kezelni.
+*.sqlite     binary
+*.sqlite-wal binary
+*.sqlite-shm binary
+*.mdf        binary
+*.ldf        binary
+*.ico        binary
+*.png        binary
+*.jpg        binary
+*.exe        binary
+
+# Nyelvi statisztika: a beágyazott felület ne számítson a Rust arányba.
+static/* linguist-vendored=false

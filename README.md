@@ -1,0 +1,317 @@
+# Prometheus Könyvtár / Бібліотека «Прометей» / Prometheus Library
+
+Többnyelvű (**magyar / українська / English**) könyvtárkezelő rendszer Rust nyelven.
+Egyetlen futtatható fájl: beágyazott SQLite adatbázis, beágyazott webes felület,
+robusztus CSV import a meglévő könyvállományhoz.
+
+---
+
+## 🇭🇺 Magyar – indítás
+
+### Követelmények
+- Rust 1.80+ (`rustup`), Windows/Linux/macOS
+- Nincs szükség külső adatbázis-szerverre
+
+### Indítás
+
+```bash
+cargo run --release
+```
+
+Ezután a felület automatikusan megnyílik a böngészőben:
+**http://127.0.0.1:3000**
+
+Induláskor az adatbázis (`data/library.sqlite`) és a migrációk automatikusan
+létrejönnek, a 22 kategória-előtag háromnyelvű nevével együtt.
+
+### Meglévő CSV importálása
+
+```bash
+# 1) Előnézet (dry-run) – semmi nem íródik az adatbázisba
+cargo run --release -- --import sample_data/dbo.booksukr.csv --dry-run
+
+# 2) Éles import
+cargo run --release -- --import sample_data/dbo.booksukr.csv
+```
+
+Vagy a felületen: **Import / Export** fül → *Fájl kiválasztása* →
+*Előnézet* / *Importálás indítása*.
+
+> **Megjegyzés:** egyetlen mező sem kötelező. A hiányos sorok (üres cím,
+> szerző, ISBN, jelzet stb.) is importálódnak; csak azok a sorok maradnak ki,
+> amelyekben a `booksID`-n kívül semmilyen adat nincs. A hiányzó cím
+> figyelmeztetésként (`warn_missing_title`) jelenik meg a riportban.
+
+### Parancssori kapcsolók
+
+| Kapcsoló | Jelentés |
+|---|---|
+| `--db <útvonal>` | SQLite adatbázisfájl (alapérték: `data/library.sqlite`) |
+| `--import <csv>` | CSV importálása indításkor |
+| `--dry-run` | Import előnézet írás nélkül |
+| `--drop-db` | Az adatbázis eldobása: minden tábla törlése, majd a séma újraépítése |
+| `-p`, `--port <port>` | Port (alapérték: `3000`) |
+| `--no-open` | Ne nyissa meg a böngészőt |
+| `--no-tray` | Ne hozzon létre tálcaikont (Windows) |
+| `-h`, `--help` | Súgó |
+
+A `--drop-db` (röviden `--drop`, `--reset`) minden táblát, nézetet és triggert
+eldob, majd újra lefuttatja a migrációkat, így üres, de használható adatbázist
+kap (a 22 kategória-előtag és a beállítások újra létrejönnek). Ha nincs mellette
+`--import`, a program a kiürítés után kilép. Az adatbázisfájl maga megmarad.
+
+```bash
+# Teljes kiürítés, majd kilépés
+cargo run --release -- --drop-db
+
+# Kiürítés és azonnali újraimportálás
+cargo run --release -- --drop-db --import sample_data/dbo.booksukr.csv
+```
+
+### Tálcaikon (Windows)
+
+Indítás után az alkalmazás megjelenik a rendszerterületen (az óra mellett):
+
+| Művelet | Eredmény |
+|---|---|
+| **Jobb egérgomb** | Menü: *Megnyitás böngészőben*, *Beállítások…*, *Névjegy*, *Kilépés* |
+| **Dupla bal egérgomb** | Megnyitja az alkalmazást a böngészőben |
+
+A **Kilépés** menüpont teljesen leállítja a szervert és bezárja a programot.
+Ha a tálca nem elérhető, használja a `--no-tray` kapcsolót, és a `Ctrl+C`-vel lépjen ki.
+
+### Tesztek
+
+```bash
+cargo test
+```
+
+A tesztek lefedik a CSV-tisztítást (elírt `pegecount`, többsoros mezők, üres
+sorok, piszkos évszámok/ISBN-ek, Windows-1251 visszaesés), a kölcsönzési
+szabályokat és az export BOM-kezelését.
+
+---
+
+## 🇺🇦 Українська – запуск
+
+### Вимоги
+- Rust 1.80+ (`rustup`), Windows/Linux/macOS
+- Зовнішній сервер бази даних не потрібен
+
+### Запуск
+
+```bash
+cargo run --release
+```
+
+Веб-інтерфейс відкриється автоматично: **http://127.0.0.1:3000**
+
+База даних (`data/library.sqlite`) та міграції створюються автоматично разом
+із 22 префіксами категорій трьома мовами.
+
+### Імпорт наявного CSV
+
+```bash
+# 1) Перегляд (dry-run) – нічого не записується в базу
+cargo run --release -- --import sample_data/dbo.booksukr.csv --dry-run
+
+# 2) Повний імпорт
+cargo run --release -- --import sample_data/dbo.booksukr.csv
+```
+
+Або через інтерфейс: вкладка **Імпорт / Експорт** → *Обрати файл* →
+*Перегляд* / *Почати імпорт*.
+
+### Параметри командного рядка
+
+| Параметр | Значення |
+|---|---|
+| `--db <шлях>` | Файл бази SQLite (типово: `data/library.sqlite`) |
+| `--import <csv>` | Імпорт CSV при запуску |
+| `--dry-run` | Перегляд імпорту без запису |
+| `--drop-db` | Видалення бази: усі таблиці, потім повторне створення схеми |
+| `-p`, `--port <порт>` | Порт (типово: `3000`) |
+| `--no-open` | Не відкривати браузер |
+| `--no-tray` | Не створювати значок у лотку (Windows) |
+| `-h`, `--help` | Довідка |
+
+`--drop-db` (скорочено `--drop`, `--reset`) видаляє всі таблиці, подання та
+тригери, після чого повторно виконує міграції — база залишається порожньою, але
+готовою до роботи (22 префікси категорій і налаштування створюються заново).
+Якщо не вказано `--import`, програма завершується після очищення. Сам файл бази
+залишається на місці.
+
+```bash
+# Повне очищення та вихід
+cargo run --release -- --drop-db
+
+# Очищення й одразу повторний імпорт
+cargo run --release -- --drop-db --import sample_data/dbo.booksukr.csv
+```
+
+### Значок у системному лотку (Windows)
+
+Після запуску програма з'являється у системному лотку (біля годинника):
+
+| Дія | Результат |
+|---|---|
+| **Правий клік** | Меню: *Відкрити у браузері*, *Налаштування…*, *Про програму*, *Вихід* |
+| **Подвійний лівий клік** | Відкриває застосунок у браузері |
+
+Пункт **Вихід** повністю зупиняє сервер і закриває програму.
+Якщо лоток недоступний, використовуйте `--no-tray` і завершуйте через `Ctrl+C`.
+
+### Тести
+
+```bash
+cargo test
+```
+
+Тести покривають очищення CSV (помилковий стовпець `pegecount`, багаторядкові
+поля, порожні рядки, «брудні» роки/ISBN, резервне декодування Windows-1251),
+правила видачі та коректність BOM у експорті.
+
+---
+
+## 🇬🇧 English – getting started
+
+### Requirements
+- Rust 1.80+ (`rustup`), Windows/Linux/macOS
+- No external database server required
+
+### Run
+
+```bash
+cargo run --release
+```
+
+The UI opens automatically in your browser: **http://127.0.0.1:3000**
+
+On startup the database (`data/library.sqlite`) and migrations are created
+automatically, including all 22 category prefixes with three-language names.
+
+### Importing the existing CSV
+
+```bash
+# 1) Preview (dry-run) – nothing is written to the database
+cargo run --release -- --import sample_data/dbo.booksukr.csv --dry-run
+
+# 2) Real import
+cargo run --release -- --import sample_data/dbo.booksukr.csv
+```
+
+Or from the UI: **Import / Export** tab → *Choose file* →
+*Preview* / *Start import*.
+
+> **Note:** no field is required. Rows with missing data (empty title, author,
+> ISBN, location, etc.) are imported as well; only rows that contain nothing
+> but the `booksID` are skipped. A missing title is reported as a warning
+> (`warn_missing_title`).
+
+### Command-line options
+
+| Option | Meaning |
+|---|---|
+| `--db <path>` | SQLite database file (default: `data/library.sqlite`) |
+| `--import <csv>` | Import a CSV at startup |
+| `--dry-run` | Import preview without writes |
+| `--drop-db` | Drop the database: remove every table, then rebuild the schema |
+| `-p`, `--port <port>` | Port (default: `3000`) |
+| `--no-open` | Do not open the browser |
+| `--no-tray` | Do not create a tray icon (Windows) |
+| `-h`, `--help` | Help |
+
+`--drop-db` (aliases `--drop`, `--reset`) drops every table, view and trigger,
+then re-runs the migrations, leaving an empty but usable database (the 22
+category prefixes and the settings are recreated). Without `--import` the
+program exits after clearing. The database file itself is kept.
+
+```bash
+# Clear everything and exit
+cargo run --release -- --drop-db
+
+# Clear and immediately re-import
+cargo run --release -- --drop-db --import sample_data/dbo.booksukr.csv
+```
+
+### System tray icon (Windows)
+
+After launch the app appears in the notification area (next to the clock):
+
+| Action | Result |
+|---|---|
+| **Right click** | Menu: *Open in browser*, *Settings…*, *About*, *Quit* |
+| **Double left click** | Opens the app in the browser |
+
+**Quit** stops the server completely and closes the program.
+If the tray is unavailable, use `--no-tray` and exit with `Ctrl+C`.
+
+### Tests
+
+```bash
+cargo test
+```
+
+Tests cover CSV cleaning (misspelled `pegecount`, multiline fields, blank rows,
+dirty years/ISBNs, Windows-1251 fallback), the lending rules, and export BOM
+handling.
+
+---
+
+## Projektstruktúra / Структура / Project layout
+
+```
+PrometheusLibrary/
+├── Cargo.toml
+├── README.md
+├── SPEC.md
+├── migrations/
+│   └── 20240101000000_init.sql      # séma + FTS5 + 22 kategória (3 nyelven)
+├── static/                          # beágyazott webes felület (rust-embed)
+│   ├── index.html                   # egyoldalas felület, adat-i18n attribútumokkal
+│   ├── app.css                      # reszponzív stílus + nyomtatási nézet
+│   └── app.js                       # SPA: hu/uk/en nyelvváltó, localStorage
+├── sample_data/
+│   └── dbo.booksukr.csv             # valós, zajos forrás (4243 sor)
+└── src/
+    ├── main.rs                      # CLI: --db/--import/--port/--no-open/--no-tray/--dry-run/--drop-db
+    ├── lib.rs                       # AppState + Router
+    ├── error.rs                     # AppError → háromnyelvű JSON hibaválasz
+    ├── tray/                        # (Windows) rendszerterületi tálcaikon
+    │   ├── mod.rs                   # menü, üzenethurok, Névjegy, Kilépés
+    │   └── icon.rs                  # ikon és ICO rajzolása futásidőben
+    ├── i18n/
+    │   ├── mod.rs                   # Language (hu/uk/en), Text, teszt
+    │   ├── messages.rs              # teljes fordítási kulcstár (3 nyelv)
+    │   └── catalog.rs               # 22 kategória-előtag háromnyelvű nevei
+    ├── models/                      # book, category, loan, member, settings, dashboard
+    ├── db/                          # kapcsolat + migráció + adatelérés
+    │   ├── mod.rs                   # connect(), connect_in_memory(), migrate()
+    │   ├── books.rs                 # FTS5 keresés, szűrés, lapozás, címke-számítás
+    │   ├── members.rs               # olvasójegy-generálás, adatlap
+    │   ├── loans.rs                 # tranzakciós kiadás/visszavétel/hosszabbítás
+    │   ├── reports.rs               # irányítópult, statisztikák
+    │   └── categories.rs, settings.rs
+    ├── services/
+    │   ├── csv_import.rs            # robusztus importer + dry-run riport + tesztek
+    │   └── export.rs                # UTF-8 BOM-os CSV export (3 nyelven)
+    └── handlers/
+        ├── mod.rs                   # Router + Lang extractor
+        ├── api.rs                   # JSON API
+        ├── importer.rs              # multipart feltöltés + letöltés
+        └── ui.rs                    # beágyazott statikus kiszolgálás
+```
+
+## Fő funkciók / Головні функції / Main features
+
+- **Irányítópult** – összesítők, kategória-megoszlás, lejárt/hamarosan lejáró figyelmeztetések
+- **Katalógus** – FTS5 keresés (cirill + latin, ékezet-független), szűrés, rendezés, lapozás,
+  új könyv automatikus jelzet-javaslattal, duplikálás, státusz, nyomtatható címke
+- **Kölcsönzés** – gyors kiadás/visszavétel, `+14`/`+30` napos hosszabbítás,
+  limit- és aktív-státusz-ellenőrzés, aktív/lejárt/előzmény fülek
+- **Olvasók** – automatikus olvasójegy-szám (`OLV-000001`), adatlap teljes előzménnyel
+- **Riportok / Leltár** – top könyvek, top olvasók, nyomtatható leltárív
+- **Import / Export** – dry-run előnézet, duplikátum-stratégia (kihagyás/felülírás),
+  problémás sorok riportja, UTF-8 BOM-os Excel-kompatibilis export
+- **Beállítások** – kölcsönzési napok, limit, alapértelmezett nyelv, biztonsági mentés
+- **Tálcaikon** (Windows) – jobb egérgombbal: *Megnyitás*, *Beállítások…*, *Névjegy*, *Kilépés*

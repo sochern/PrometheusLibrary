@@ -1,0 +1,308 @@
+//! Prometheus Könyvtár – belépési pont.
+//!
+//! Elindítja az adatbázist (migrációkkal), elindítja az `axum` szervert a
+//! `http://127.0.0.1:3000` címen, és opcionálisan megnyitja a böngészőt.
+//! Parancssori argumentumként egy CSV fájl is átadható azonnali importáláshoz.
+//!
+//! CLI: `--db` / `--import` / `--dry-run` / `--drop-db` / `--port` / `--no-open` / `--no-tray`.
+
+use std::net::SocketAddr;
+use std::path::PathBuf;
+
+use prometheus_library::{app, db, AppState};
+use tracing_subscriber::EnvFilter;
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,sqlx=warn")),
+        )
+        .init();
+
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut db_path = db::default_db_path();
+    let mut import_file: Option<PathBuf> = None;
+    let mut port: u16 = 3000;
+    let mut open_browser = true;
+    let mut dry_run = false;
+    let mut use_tray = true;
+    let mut drop_db = false;
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--db" | "--database" => {
+                i += 1;
+                if let Some(path) = args.get(i) {
+                    db_path = PathBuf::from(path);
+                }
+            }
+            "--import" | "--csv" => {
+                i += 1;
+                if let Some(path) = args.get(i) {
+                    import_file = Some(PathBuf::from(path));
+                }
+            }
+            "--port" | "-p" => {
+                i += 1;
+                if let Some(value) = args.get(i).and_then(|v| v.parse::<u16>().ok()) {
+                    port = value;
+                }
+            }
+            "--no-open" | "--headless" => open_browser = false,
+            "--no-tray" => use_tray = false,
+            "--dry-run" => dry_run = true,
+            "--drop-db" | "--drop" | "--reset" => drop_db = true,
+            "--help" | "-h" => {
+                print_help();
+                return Ok(());
+            }
+            "-" => {}
+            other if !other.starts_with('-') && import_file.is_none() => {
+                // Pozicionális argumentum: kezeljük CSV fájlként.
+                import_file = Some(PathBuf::from(other));
+            }
+            other => {
+                eprintln!("ismeretlen argumentum: {other}");
+                print_help();
+                std::process::exit(2);
+            }
+        }
+        i += 1;
+    }
+
+    tracing::info!(path = %db_path.display(), "adatbázis megnyitása");
+    let pool = db::connect(&db_path).await?;
+
+    // Az adatbázis eldobása: minden objektum törlése, majd a séma újraépítése.
+    // Ha nincs megadva import fájl, a program kilép.
+    if drop_db {
+        let report = db::drop_and_migrate(&pool).await?;
+        println!(
+            "\n  adatbázis eldobva: {path}\n  eldobott objektumok: {objects}\n  törölt sorok: {rows}\n",
+            path = db_path.display(),
+            objects = report.tables,
+            rows = report.rows,
+        );
+        if import_file.is_none() {
+            println!("  (a séma újraépült, az adatbázis üres)\n");
+            return Ok(());
+        }
+    }
+
+    db::settings::ensure_defaults(&pool).await?;
+    db::categories::list(&pool).await?;
+
+    // A tálca felirataihoz és az alapértelmezett nyelvhez.
+    let language = db::settings::load(&pool).await?.default_language;
+
+    // Opcionális CLI import.
+    if let Some(file) = import_file {
+        run_cli_import(&pool, &file, dry_run).await?;
+        if dry_run {
+            return Ok(());
+        }
+    }
+
+    let state = AppState::new(pool);
+    let router = app(state);
+
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    let listener = tokio::net::TcpListener::bind(addr).await?;
+    let url = format!("http://127.0.0.1:{port}");
+
+    tracing::info!(%url, "a szerver elindult");
+    println!("\n  {url}  ({})", "háromnyelvű felület: hu / uk / en");
+    #[cfg(windows)]
+    if use_tray {
+        println!("  A tálcaikon jobb egérgombjával: Beállítások / Névjegy / Kilépés");
+    } else {
+        println!("  Kilépés: Ctrl+C");
+    }
+    #[cfg(not(windows))]
+    println!("  Kilépés: Ctrl+C");
+    println!();
+
+    if open_browser {
+        let target = url.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+            if let Err(e) = open::that_detached(&target) {
+                tracing::warn!(error = %e, "a böngésző nem nyitható meg automatikusan");
+            }
+        });
+    }
+
+    // Windowson a natív tálcaszál veszi át a fő szálat, és maga futtatja a
+    // szervert háttérszálon, hogy a helyi menü működhessen.
+    #[cfg(windows)]
+    if use_tray {
+        return run_with_tray(router, listener, url, language).await;
+    }
+
+    #[cfg(not(windows))]
+    let _ = language;
+
+    axum::serve(listener, router)
+        .with_graceful_shutdown(shutdown_signal())
+        .await?;
+
+    tracing::info!("a szerver leállt");
+    Ok(())
+}
+
+/// Windows: a natív tálcaikon üzenethurkát a fő szál futtatja, a szerver
+/// pedig egy háttérszálon megy – így a helyi menü és a szerver is élő marad.
+#[cfg(windows)]
+async fn run_with_tray(
+    router: axum::Router,
+    listener: tokio::net::TcpListener,
+    url: String,
+    language: prometheus_library::i18n::Language,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    let quit = Arc::new(AtomicBool::new(false));
+
+    // A szerver külön szálon fut, hogy a fő szál a natív üzenethuroké lehessen.
+    let server_quit = quit.clone();
+    let server = std::thread::Builder::new()
+        .name("axum-server".to_string())
+        .spawn(move || {
+            let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
+                Ok(runtime) => runtime,
+                Err(e) => {
+                    tracing::error!(error = %e, "a tokio runtime nem hozható létre");
+                    server_quit.store(true, Ordering::SeqCst);
+                    return;
+                }
+            };
+            let flag = server_quit.clone();
+            runtime.block_on(async move {
+                let shutdown = async move {
+                    while !flag.load(Ordering::SeqCst) {
+                        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+                    }
+                };
+                if let Err(e) = axum::serve(listener, router)
+                    .with_graceful_shutdown(shutdown)
+                    .await
+                {
+                    tracing::error!(error = %e, "a szerver hibával állt le");
+                }
+            });
+        })?;
+
+    // Ctrl+C is leállítja a tálcát és a szervert.
+    {
+        let quit = quit.clone();
+        std::thread::Builder::new()
+            .name("ctrl-c".to_string())
+            .spawn(move || {
+                if let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                {
+                    runtime.block_on(async {
+                        if tokio::signal::ctrl_c().await.is_ok() {
+                            tracing::info!("leállítási jelzés érkezett");
+                            quit.store(true, Ordering::SeqCst);
+                        }
+                    });
+                }
+            })?;
+    }
+
+    prometheus_library::tray::apply_window_icon();
+
+    // A tálcaciklus a fő szálon fut, és csak kilépéskor tér vissza.
+    let outcome = match prometheus_library::tray::run(url, language, quit.clone()) {
+        Ok(outcome) => outcome,
+        Err(e) => {
+            tracing::error!(error = %e, "a tálcaikon nem indítható el");
+            tracing::info!("a program tálca nélkül fut tovább – Ctrl+C a kilépéshez");
+            // Tálca nélkül marad a szerver, amíg meg nem szakítják.
+            while !quit.load(Ordering::SeqCst) {
+                std::thread::sleep(std::time::Duration::from_millis(150));
+            }
+            prometheus_library::tray::Outcome::QuitFromSignal
+        }
+    };
+
+    tracing::info!(?outcome, "a tálca leállt");
+    quit.store(true, Ordering::SeqCst);
+    let _ = server.join();
+    tracing::info!("a szerver leállt");
+    Ok(())
+}
+
+async fn shutdown_signal() {
+    if let Err(e) = tokio::signal::ctrl_c().await {
+        tracing::warn!(error = %e, "a leállítási jelzés nem fogadható");
+    }
+}
+
+/// CLI-ból indított CSV import (opcionális dry-run-nal).
+async fn run_cli_import(
+    pool: &sqlx::SqlitePool,
+    file: &PathBuf,
+    dry_run: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use prometheus_library::services::csv_import::{self, ImportOptions, ImportStrategy};
+
+    let bytes = std::fs::read(file)?;
+    tracing::info!(file = %file.display(), bytes = bytes.len(), "CSV beolvasása");
+
+    let records = csv_import::parse_csv_reader(bytes.as_slice())?;
+    let options = ImportOptions {
+        strategy: ImportStrategy::Skip,
+        dry_run,
+        auto_create_categories: true,
+    };
+
+    let report = if dry_run {
+        csv_import::analyze(pool, &records, options).await?
+    } else {
+        csv_import::execute(pool, &records, options).await?
+    };
+
+    for line in report.summary_lines() {
+        println!("  {line}");
+    }
+    println!(
+        "  {}: {}",
+        if dry_run { "előnézet" } else { "importálva" },
+        report.rows_imported
+    );
+    println!("  problémás sorok: {}", report.problems.len());
+    Ok(())
+}
+
+fn print_help() {
+    println!(
+        r#"Prometheus Könyvtár (hu / uk / en)
+
+Használat:
+  prometheus-library [OPCIÓK] [CSV_FÁJL]
+
+Opciók:
+  --db <ÚTVONAL>        SQLite adatbázisfájl (alapérték: data/library.sqlite)
+  --import <CSV>        CSV importálása indításkor
+  --dry-run             Import előnézet (nem ír az adatbázisba)
+  --drop-db             Az adatbázis eldobása (minden tábla törlése, séma újraépítése)
+  -p, --port <PORT>     Port (alapérték: 3000)
+  --no-open             Ne nyissa meg a böngészőt
+  --no-tray             Ne indítsa a tálcaikont (Windows)
+  -h, --help            Ez a súgó
+
+Példák:
+  cargo run --release
+  cargo run --release -- --import sample_data/dbo.booksukr.csv --dry-run
+  cargo run --release -- --db data/teszt.sqlite --port 3100 --no-open
+  cargo run --release -- --drop-db
+  cargo run --release -- --drop-db --import sample_data/dbo.booksukr.csv
+"#
+    );
+}
