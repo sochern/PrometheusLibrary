@@ -9,7 +9,7 @@ robusztus CSV import a meglévő könyvállományhoz.
 ## 🇭🇺 Magyar – indítás
 
 ### Követelmények
-- Rust 1.80+ (`rustup`), Windows/Linux/macOS
+- Rust 1.89+ (`rustup`), Windows/Linux/macOS
 - Nincs szükség külső adatbázis-szerverre
 
 ### Indítás
@@ -53,6 +53,7 @@ Vagy a felületen: **Import / Export** fül → *Fájl kiválasztása* →
 | `-p`, `--port <port>` | Port (alapérték: `3000`) |
 | `--no-open` | Ne nyissa meg a böngészőt |
 | `--no-tray` | Ne hozzon létre tálcaikont (Windows) |
+| `--force` | Egypéldányos védelem kihagyása (több példány indítása) |
 | `-V`, `--version` | Verzió kiírása |
 | `-h`, `--help` | Súgó |
 
@@ -90,6 +91,19 @@ megnyitja a böngészőt. A parancssori üzemmód továbbra is elérhető: ha az
 kimenet a terminálban jelenik meg, és az átirányítás (`> fájl`, csővezeték) is
 működik. Fejlesztéskor (`cargo run`) a konzol megmarad a naplókhoz.
 
+### Egypéldányos védelem
+
+A program induláskor zárat kér az adatbázis melletti `<adatbázis>.lock` fájlra.
+Ha már fut egy példány, a második **nem indul el**, hanem háromnyelvű üzenetet
+ír ki (ablakos módban üzenetablakban, terminálból indítva a hibacsatornán), és
+`1`-es kilépési kóddal tér vissza. A zár a folyamat kilépésekor automatikusan
+felszabadul, ezért összeomlás után sem marad „árva” zár.
+
+```bash
+# Szándékos második példány (pl. másik porton, teszteléshez)
+prometheus-library.exe --force --port 3100
+```
+
 ### Tesztek
 
 ```bash
@@ -105,7 +119,7 @@ szabályokat és az export BOM-kezelését.
 ## 🇺🇦 Українська – запуск
 
 ### Вимоги
-- Rust 1.80+ (`rustup`), Windows/Linux/macOS
+- Rust 1.89+ (`rustup`), Windows/Linux/macOS
 - Зовнішній сервер бази даних не потрібен
 
 ### Запуск
@@ -143,6 +157,7 @@ cargo run --release -- --import sample_data/dbo.booksukr.csv
 | `-p`, `--port <порт>` | Порт (типово: `3000`) |
 | `--no-open` | Не відкривати браузер |
 | `--no-tray` | Не створювати значок у лотку (Windows) |
+| `--force` | Обійти захист від кількох примірників (запустити ще один) |
 | `-V`, `--version` | Вивести версію |
 | `-h`, `--help` | Довідка |
 
@@ -181,6 +196,19 @@ cargo run --release -- --drop-db --import sample_data/dbo.booksukr.csv
 вивід з'явиться в терміналі, і перенаправлення (`> файл`, конвеєр) також
 працює. Під час розробки (`cargo run`) консоль зберігається для логів.
 
+### Захист від кількох примірників
+
+Під час запуску програма бере блокування на файл `<база>.lock` поряд із базою
+даних. Якщо один примірник уже працює, другий **не запускається**, а показує
+повідомлення трьома мовами (у GUI-режимі — у вікні повідомлення, з термінала —
+у stderr) і завершується з кодом `1`. Блокування звільняється автоматично після
+завершення процесу, тому після збою «осиротілого» блокування не залишається.
+
+```bash
+# Навмисний другий примірник (напр. на іншому порту, для тестування)
+prometheus-library.exe --force --port 3100
+```
+
 ### Тести
 
 ```bash
@@ -196,7 +224,7 @@ cargo test
 ## 🇬🇧 English – getting started
 
 ### Requirements
-- Rust 1.80+ (`rustup`), Windows/Linux/macOS
+- Rust 1.89+ (`rustup`), Windows/Linux/macOS
 - No external database server required
 
 ### Run
@@ -239,6 +267,7 @@ Or from the UI: **Import / Export** tab → *Choose file* →
 | `-p`, `--port <port>` | Port (default: `3000`) |
 | `--no-open` | Do not open the browser |
 | `--no-tray` | Do not create a tray icon (Windows) |
+| `--force` | Skip the single-instance guard (start another instance) |
 | `-V`, `--version` | Print the version |
 | `-h`, `--help` | Help |
 
@@ -275,6 +304,20 @@ and opens the browser. Command-line mode is still available: if you launch the
 `exe` **from a terminal** (e.g. `prometheus-library.exe --help`), the output
 appears in the terminal, and redirection (`> file`, pipes) works too. During
 development (`cargo run`) the console is kept for logs.
+
+### Single-instance guard
+
+On startup the program takes a lock on a `<database>.lock` file next to the
+database. If an instance is already running, the second one **does not start**;
+it shows a message in all three languages (a message box in GUI mode, stderr
+when launched from a terminal) and exits with code `1`. The lock is released
+automatically when the process exits, so a crash never leaves a stale lock
+behind.
+
+```bash
+# Deliberate second instance (e.g. on another port, for testing)
+prometheus-library.exe --force --port 3100
+```
 
 ### Tests
 
@@ -427,9 +470,10 @@ PrometheusLibrary/
 ├── sample_data/
 │   └── dbo.booksukr.csv             # valós, zajos forrás (4243 sor)
 └── src/
-    ├── main.rs                      # CLI: --db/--import/--port/--no-open/--no-tray/--dry-run/--drop-db/--version
+    ├── main.rs                      # CLI: --db/--import/--port/--no-open/--no-tray/--dry-run/--drop-db/--force/--version
     ├── lib.rs                       # AppState + Router
     ├── error.rs                     # AppError → háromnyelvű JSON hibaválasz
+    ├── single_instance.rs           # egypéldányos védelem (zárfájl)
     ├── tray/                        # (Windows) rendszerterületi tálcaikon
     │   ├── mod.rs                   # menü, üzenethurok, Névjegy, Kilépés
     │   └── icon.rs                  # ikon és ICO rajzolása futásidőben

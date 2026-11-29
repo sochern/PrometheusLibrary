@@ -4,7 +4,7 @@
 //! `http://127.0.0.1:3000` címen, és opcionálisan megnyitja a böngészőt.
 //! Parancssori argumentumként egy CSV fájl is átadható azonnali importáláshoz.
 //!
-//! CLI: `--db` / `--import` / `--dry-run` / `--drop-db` / `--port` / `--no-open` / `--no-tray` / `--version`.
+//! CLI: `--db` / `--import` / `--dry-run` / `--drop-db` / `--port` / `--no-open` / `--no-tray` / `--force` / `--version`.
 
 // Kiadási (release) buildben Windows GUI alrendszer: dupla kattintásra ne
 // nyíljon konzolablak. Fejlesztéskor (debug) marad a konzol a naplókhoz.
@@ -44,6 +44,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut dry_run = false;
     let mut use_tray = true;
     let mut drop_db = false;
+    let mut force = false;
 
     let mut i = 0;
     while i < args.len() {
@@ -70,6 +71,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             "--no-tray" => use_tray = false,
             "--dry-run" => dry_run = true,
             "--drop-db" | "--drop" | "--reset" => drop_db = true,
+            "--force" => force = true,
             "--help" | "-h" => {
                 print_help();
                 return Ok(());
@@ -91,6 +93,25 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         i += 1;
     }
+
+    // Egypéldányos védelem: ha már fut egy példány, ne indítsunk másodikat.
+    // A zár a program teljes élettartamára megmarad (a folyamat kilépésekor
+    // automatikusan felszabadul).
+    let _instance_lock = if force {
+        None
+    } else {
+        match prometheus_library::single_instance::InstanceLock::acquire(&db_path)? {
+            Some(lock) => Some(lock),
+            None => {
+                let message = prometheus_library::i18n::t(
+                    prometheus_library::i18n::Language::Hu,
+                    "err_already_running",
+                );
+                tracing::warn!(path = %db_path.display(), "már fut egy példány");
+                return Err(AlreadyRunning(message).into());
+            }
+        }
+    };
 
     tracing::info!(path = %db_path.display(), "adatbázis megnyitása");
     let pool = db::connect(&db_path).await?;
@@ -240,9 +261,27 @@ fn bind_console_stream(which: u32, device: &str, write: bool) {
     }
 }
 
+/// „Már fut egy példány” jelzés. Külön típus, hogy a hiba a felhasználó
+/// nyelvén, háromnyelvű üzenetablakban jelenhessen meg.
+#[derive(Debug)]
+struct AlreadyRunning(&'static str);
+
+impl std::fmt::Display for AlreadyRunning {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+impl std::error::Error for AlreadyRunning {}
+
 /// Végzetes hiba jelzése. GUI alrendszerű (konzol nélküli) futásnál egy
 /// üzenetablakban, egyébként a szabványos hibacsatornán.
-fn report_fatal_error(error: &dyn std::error::Error) {
+fn report_fatal_error(error: &(dyn std::error::Error + 'static)) {
+    if error.downcast_ref::<AlreadyRunning>().is_some() {
+        report_already_running();
+        return;
+    }
+
     #[cfg(all(windows, not(debug_assertions)))]
     {
         use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
@@ -261,6 +300,39 @@ fn report_fatal_error(error: &dyn std::error::Error) {
     #[cfg(not(all(windows, not(debug_assertions))))]
     {
         eprintln!("hiba: {error}");
+    }
+}
+
+/// „Már fut az alkalmazás” jelzése mindhárom nyelven: konzol nélküli (GUI)
+/// futásnál üzenetablakban, egyébként a szabványos hibacsatornán.
+fn report_already_running() {
+    use prometheus_library::i18n::{t, Language};
+
+    let hu = t(Language::Hu, "err_already_running");
+    let uk = t(Language::Uk, "err_already_running");
+    let en = t(Language::En, "err_already_running");
+
+    #[cfg(all(windows, not(debug_assertions)))]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONINFORMATION, MB_OK};
+
+        let text: Vec<u16> = format!("{hu}\n\n{uk}\n\n{en}\0").encode_utf16().collect();
+        let title: Vec<u16> = "Prometheus Library\0".encode_utf16().collect();
+        unsafe {
+            MessageBoxW(
+                std::ptr::null_mut(),
+                text.as_ptr(),
+                title.as_ptr(),
+                MB_OK | MB_ICONINFORMATION,
+            );
+        }
+    }
+
+    #[cfg(not(all(windows, not(debug_assertions))))]
+    {
+        eprintln!("{hu}");
+        eprintln!("{uk}");
+        eprintln!("{en}");
     }
 }
 
@@ -410,6 +482,7 @@ Opciók:
   -p, --port <PORT>     Port (alapérték: 3000)
   --no-open             Ne nyissa meg a böngészőt
   --no-tray             Ne indítsa a tálcaikont (Windows)
+  --force               Egypéldányos védelem kihagyása (több példány indítása)
   -V, --version         Verzió kiírása
   -h, --help            Ez a súgó
 

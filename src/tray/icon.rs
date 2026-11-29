@@ -256,7 +256,7 @@ pub fn to_ico(size: u32) -> Vec<u8> {
     }
 
     // AND maszk: 32 bites alfa miatt minden bit 0 (átlátszóság az alfában).
-    out.extend(std::iter::repeat(0u8).take(mask_len));
+    out.extend(std::iter::repeat_n(0u8, mask_len));
 
     out
 }

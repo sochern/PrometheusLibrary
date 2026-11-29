@@ -10,6 +10,7 @@ pub mod handlers;
 pub mod i18n;
 pub mod models;
 pub mod services;
+pub mod single_instance;
 
 /// Rendszerterületi tálcaikon (csak Windows).
 #[cfg(windows)]

@@ -238,6 +238,7 @@ pub const ALL_KEYS: &[&str] = &[
     "err_migration",
     "err_io",
     "err_internal",
+    "err_already_running",
     "err_not_found",
     "err_book_not_found",
     "err_member_not_found",
@@ -513,6 +514,9 @@ fn hu(key: &str) -> &'static str {
         "err_migration" => "A migráció sikertelen.",
         "err_io" => "Fájlkezelési hiba történt.",
         "err_internal" => "Belső hiba történt.",
+        "err_already_running" => {
+            "A Prometheus Könyvtár már fut. Egyszerre csak egy példány indítható."
+        }
         "err_not_found" => "A keresett elem nem található.",
         "err_book_not_found" => "A könyv nem található.",
         "err_member_not_found" => "Az olvasó nem található.",
@@ -782,6 +786,9 @@ fn uk(key: &str) -> &'static str {
         "err_migration" => "Міграція не вдалася.",
         "err_io" => "Помилка роботи з файлами.",
         "err_internal" => "Внутрішня помилка.",
+        "err_already_running" => {
+            "Бібліотека «Прометей» вже запущена. Одночасно можна запустити лише один примірник."
+        }
         "err_not_found" => "Запис не знайдено.",
         "err_book_not_found" => "Книгу не знайдено.",
         "err_member_not_found" => "Читача не знайдено.",
@@ -1049,6 +1056,9 @@ fn en(key: &str) -> &'static str {
         "err_migration" => "Migration failed.",
         "err_io" => "A file operation failed.",
         "err_internal" => "An internal error occurred.",
+        "err_already_running" => {
+            "Prometheus Library is already running. Only one instance can run at a time."
+        }
         "err_not_found" => "The requested record was not found.",
         "err_book_not_found" => "Book not found.",
         "err_member_not_found" => "Member not found.",
