@@ -59,7 +59,7 @@ fn windows_resources() {
         "Prometheus Library – könyvtárkezelő rendszer",
     );
     res.set("CompanyName", "Prometheus Library Projekt");
-    res.set("LegalCopyright", "Copyright (c) 2026 Erno Szocs");
+    res.set("LegalCopyright", "Copyright (c) 2026 Erno Szocska");
     res.set("OriginalFilename", "prometheus-library.exe");
     res.set("InternalName", "prometheus-library");
     res.set("License", "MIT");
