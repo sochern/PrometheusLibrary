@@ -10,6 +10,12 @@ name: Release
 #   3) git push
 #   4) git tag -a v0.2.0 -m "Prometheus Library v0.2.0"
 #   5) git push origin v0.2.0
+#
+# Kódaláírás (opcionális, de erősen ajánlott):
+#   Aláírás nélkül a Windows SmartScreen/Defender figyelmeztethet az új,
+#   ismeretlen binárisra. A lépések automatikusan kimaradnak, amíg a
+#   `SIGNPATH_ORGANIZATION_ID` repository-változó nincs beállítva.
+#   Részletek: README.md → "Kódaláírás / Підпис коду / Code signing".
 
 on:
   push:
@@ -50,6 +56,32 @@ jobs:
           RUSTFLAGS: "-C target-feature=+crt-static"
         run: cargo build --release --locked
 
+      # --- Kódaláírás (SignPath Foundation) -------------------------------
+      # Csak akkor fut, ha a repository-változók be vannak állítva.
+      # A SignPath a GitHub artifactra hivatkozva írja alá a binárist.
+      - name: Upload unsigned binary
+        id: upload-unsigned
+        if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-binary
+          path: target/release/${{ env.BIN_NAME }}.exe
+          if-no-files-found: error
+
+      - name: Sign binary (SignPath)
+        id: sign
+        if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed
+
       - name: Package
         shell: pwsh
         run: |
@@ -57,7 +89,16 @@ jobs:
           if (-not $version -or $version -eq "") { $version = "dev" }
           $name = "$env:BIN_NAME-$version-windows-x64"
           New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item "target\release\$env:BIN_NAME.exe" dist\
+          # Az aláírt binárist részesítjük előnyben, ha készült.
+          $exe = "target\release\$env:BIN_NAME.exe"
+          $signed = Get-ChildItem -Path signed -Recurse -Filter "$env:BIN_NAME.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($signed) {
+            $exe = $signed.FullName
+            Write-Host "Aláírt bináris használata: $exe"
+          } else {
+            Write-Host "Aláíratlan bináris használata (nincs SignPath konfiguráció)."
+          }
+          Copy-Item $exe dist\
           Copy-Item README.md dist\
           Copy-Item SPEC.md dist\
           Copy-Item LICENSE dist\

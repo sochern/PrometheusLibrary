@@ -298,6 +298,82 @@ A `.github/workflows/ci.yml` minden push és pull request esetén lefuttatja a
 `cargo fmt --check`, `cargo clippy -D warnings` és `cargo test` ellenőrzéseket
 Windows és Linux alatt.
 
+### Kódaláírás / Підпис коду / Code signing
+
+**🇭🇺 Magyar** – Az aláírás nélküli, frissen fordított binárisokat a Windows
+SmartScreen („A Windows megvédte a számítógépét”) és néha a Defender is
+megjelölheti. Ez **nem vírus**, hanem reputációhiány: a Windows nem ismeri a
+kiadót. A megoldás a bináris **kódaláírása** egy megbízható tanúsítvánnyal.
+
+Ez a projekt nyílt forráskódú (MIT) és nyilvános, ezért jogosult lehet a
+[**SignPath Foundation**](https://signpath.org/) ingyenes aláírására. A
+folyamat:
+
+1. Jelentkezés a SignPath Foundation-nél (nyilvános repó + OSI-licenc kell).
+2. A SignPath ad egy *organization ID*-t, *project*, *signing policy* és
+   *artifact configuration* slugot, valamint egy API tokent.
+3. A GitHub repóban (Settings → Secrets and variables → Actions):
+   - **Variables**: `SIGNPATH_ORGANIZATION_ID`, `SIGNPATH_PROJECT_SLUG`,
+     `SIGNPATH_SIGNING_POLICY_SLUG`, `SIGNPATH_ARTIFACT_CONFIGURATION_SLUG`
+   - **Secrets**: `SIGNPATH_API_TOKEN`
+4. Amint a `SIGNPATH_ORGANIZATION_ID` változó be van állítva, a
+   `release.yml` automatikusan aláírja a binárist a kiadás előtt. Amíg nincs
+   beállítva, a lépések kimaradnak, és a kiadás aláíratlanul készül el.
+
+Alternatívák: **Azure Trusted Signing** (olcsó, de igazolt szervezeti/egyéni
+identitást és legalább 3 éves igazolható előzményt kér), kereskedelmi
+**OV/EV tanúsítvány** (drága, identitás-ellenőrzéssel jár). Az **önmagának
+kiállított tanúsítvány nem segít** – a SmartScreen nem fogadja el.
+
+Aláírás nélkül is javítja a helyzetet, ha a binárison van ikon és
+verzióinformáció (ezt a `build.rs` automatikusan beágyazza), valamint ha a
+felhasználók a Defender
+[false-positive bejelentő oldalán](https://www.microsoft.com/en-us/wdsi/filesubmission)
+jelzik a téves riasztást.
+
+**🇺🇦 Українська** – Свіжозібрані непідписані бінарні файли Windows SmartScreen
+(«Windows захистив ваш комп'ютер») і іноді Defender можуть позначити як
+підозрілі. Це **не вірус**, а брак репутації: Windows не знає видавця.
+Рішення — **підпис коду** надійним сертифікатом.
+
+Проєкт має відкритий код (MIT) і публічний репозиторій, тому може мати право
+на безкоштовний підпис від [**SignPath Foundation**](https://signpath.org/).
+Порядок: подати заявку → отримати *organization ID*, *project*,
+*signing policy*, *artifact configuration* slug та API-токен → додати їх у
+GitHub (Settings → Secrets and variables → Actions) як змінні
+`SIGNPATH_*` і секрет `SIGNPATH_API_TOKEN`. Щойно змінну
+`SIGNPATH_ORGANIZATION_ID` встановлено, `release.yml` автоматично підпише
+бінарний файл перед публікацією; інакше кроки пропускаються.
+
+Альтернативи: **Azure Trusted Signing** (дешево, але потрібна підтверджена
+ідентичність і щонайменше 3 роки історії), комерційний **OV/EV сертифікат**
+(дорого). **Самопідписаний сертифікат не допомагає** — SmartScreen його не
+приймає. Навіть без підпису ситуацію покращує наявність іконки та
+версійної інформації у файлі (це робить `build.rs`).
+
+**🇬🇧 English** – Freshly built, unsigned binaries are often flagged by Windows
+SmartScreen ("Windows protected your PC") and sometimes by Defender. This is
+**not a virus** but a lack of reputation: Windows does not know the publisher.
+The fix is **code signing** with a trusted certificate.
+
+This project is open source (MIT) and public, so it may qualify for free
+signing from the [**SignPath Foundation**](https://signpath.org/). The flow:
+apply → receive an *organization ID*, *project*, *signing policy* and
+*artifact configuration* slug plus an API token → add them to GitHub
+(Settings → Secrets and variables → Actions) as the `SIGNPATH_*` variables and
+the `SIGNPATH_API_TOKEN` secret. Once `SIGNPATH_ORGANIZATION_ID` is set,
+`release.yml` signs the binary automatically before publishing; otherwise the
+steps are skipped and the release is produced unsigned.
+
+Alternatives: **Azure Trusted Signing** (cheap, but requires a verified
+organization/individual identity and at least 3 years of verifiable history),
+a commercial **OV/EV certificate** (expensive). A **self-signed certificate
+does not help** – SmartScreen rejects it. Even without signing, having an icon
+and version information embedded in the binary (done automatically by
+`build.rs`) improves the situation, as does reporting the false positive via
+Microsoft's
+[submission page](https://www.microsoft.com/en-us/wdsi/filesubmission).
+
 ---
 
 ## Projektstruktúra / Структура / Project layout
@@ -306,6 +382,7 @@ Windows és Linux alatt.
 PrometheusLibrary/
 ├── Cargo.toml
 ├── Cargo.lock
+├── build.rs                         # Windows ikon + verzióinformáció beágyazása
 ├── rust-toolchain.toml              # rögzített Rust verzió (helyi + CI)
 ├── LICENSE                          # MIT licenc
 ├── README.md
