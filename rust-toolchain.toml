@@ -1,0 +1,8 @@
+# Rögzített Rust eszközlánc – a helyi build és a CI ugyanezt a verziót használja.
+# Frissítéskor: emeld itt, a .github/workflows/*.yml RUST_VERSION értékét,
+# majd futtasd a `cargo fmt`, `cargo clippy --all-targets -- -D warnings`
+# és `cargo test` ellenőrzéseket.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

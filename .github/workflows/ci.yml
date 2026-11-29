@@ -12,6 +12,10 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  # Rögzített eszközlánc: a CI ugyanazzal a verzióval fut, mint a helyi build,
+  # így az újabb clippy lint-ek nem törik el váratlanul a pipeline-t.
+  # Frissítéskor ezt a verziót és a helyi `rustup update stable`-t együtt emeld.
+  RUST_VERSION: "1.100.1"
 
 jobs:
   test:
@@ -26,8 +30,9 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: ${{ env.RUST_VERSION }}
           components: rustfmt, clippy
 
       - name: Cache

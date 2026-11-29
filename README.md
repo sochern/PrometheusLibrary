@@ -305,6 +305,8 @@ Windows és Linux alatt.
 ```
 PrometheusLibrary/
 ├── Cargo.toml
+├── Cargo.lock
+├── rust-toolchain.toml              # rögzített Rust verzió (helyi + CI)
 ├── README.md
 ├── SPEC.md
 ├── .github/

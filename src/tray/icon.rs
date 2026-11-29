@@ -189,10 +189,13 @@ fn downsample(source: &Rgba, size: u32) -> Rgba {
             }
             let count = factor * factor;
             let idx = ((y * size + x) * 4) as usize;
-            if a > 0 {
-                out.pixels[idx] = (r / a) as u8;
-                out.pixels[idx + 1] = (g / a) as u8;
-                out.pixels[idx + 2] = (b / a) as u8;
+            // `checked_div` adja a `None`-t, ha nincs egyetlen átlátszatlan minta sem.
+            if let (Some(r), Some(g), Some(b)) =
+                (r.checked_div(a), g.checked_div(a), b.checked_div(a))
+            {
+                out.pixels[idx] = r as u8;
+                out.pixels[idx + 1] = g as u8;
+                out.pixels[idx + 2] = b as u8;
             }
             out.pixels[idx + 3] = (a / count) as u8;
         }
