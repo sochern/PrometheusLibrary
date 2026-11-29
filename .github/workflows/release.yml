@@ -60,6 +60,7 @@ jobs:
           Copy-Item "target\release\$env:BIN_NAME.exe" dist\
           Copy-Item README.md dist\
           Copy-Item SPEC.md dist\
+          Copy-Item LICENSE dist\
           Compress-Archive -Path dist\* -DestinationPath "$name.zip" -Force
           $hash = (Get-FileHash "$name.zip" -Algorithm SHA256).Hash.ToLower()
           "$hash  $name.zip" | Out-File "$name.zip.sha256" -Encoding ascii

@@ -307,6 +307,7 @@ PrometheusLibrary/
 ├── Cargo.toml
 ├── Cargo.lock
 ├── rust-toolchain.toml              # rögzített Rust verzió (helyi + CI)
+├── LICENSE                          # MIT licenc
 ├── README.md
 ├── SPEC.md
 ├── .github/
@@ -363,3 +364,45 @@ PrometheusLibrary/
   problémás sorok riportja, UTF-8 BOM-os Excel-kompatibilis export
 - **Beállítások** – kölcsönzési napok, limit, alapértelmezett nyelv, biztonsági mentés
 - **Tálcaikon** (Windows) – jobb egérgombbal: *Megnyitás*, *Beállítások…*, *Névjegy*, *Kilépés*
+
+## Licenc / Ліцензія / License
+
+Ez a projekt az **MIT licenc** alatt érhető el – a teljes szöveg a
+[LICENSE](LICENSE) fájlban található.
+
+Röviden: szabadon használhatod, módosíthatod, terjesztheted és eladhatod,
+akár kereskedelmi céllal is, feltéve hogy a szerzői jogi nyilatkozatot és a
+licencszöveget megőrzöd. A szoftver **garancia nélkül** érhető el.
+
+Цей проєкт поширюється за **ліцензією MIT** – повний текст у файлі
+[LICENSE](LICENSE). Коротко: можна вільно використовувати, змінювати,
+розповсюджувати та продавати, зокрема з комерційною метою, за умови
+збереження повідомлення про авторські права та тексту ліцензії. Програмне
+забезпечення надається **без жодних гарантій**.
+
+This project is released under the **MIT License** – see the [LICENSE](LICENSE)
+file for the full text. In short: you may freely use, modify, distribute and
+sell it, including commercially, provided you keep the copyright notice and
+the license text. The software is provided **without warranty**.
+
+### Harmadik féltől származó csomagok / Сторонні пакети / Third-party crates
+
+A projekt függőségei túlnyomórészt `MIT` vagy `MIT OR Apache-2.0` licencűek,
+amelyek kompatibilisek az MIT licenccel. A teljes függőségi fa (317 csomag)
+licencei ellenőrizve; az egyetlen nem engedékeny licencű csomag a tranzitív
+`option-ext` (`MPL-2.0`), amely **módosítás nélkül**, crates.io-ról származó
+bináris függőségként kerül felhasználásra – így nem keletkezik
+forrásközzétételi kötelezettség a saját kódra nézve.
+
+Залежності проєкту переважно під ліцензіями `MIT` або `MIT OR Apache-2.0`,
+які сумісні з MIT. Усі ліцензії дерева залежностей (317 пакетів) перевірено;
+єдиний пакет із недозвільною ліцензією — транзитивний `option-ext`
+(`MPL-2.0`), який використовується **без змін** як бінарна залежність з
+crates.io, тому зобов'язання щодо розкриття вихідного коду власного коду не
+виникає.
+
+The project's dependencies are predominantly `MIT` or `MIT OR Apache-2.0`,
+both compatible with MIT. The full dependency tree (317 crates) was audited;
+the only non-permissive crate is the transitive `option-ext` (`MPL-2.0`),
+which is consumed **unmodified** as a binary dependency from crates.io, so it
+imposes no source-disclosure obligation on this project's own code.
