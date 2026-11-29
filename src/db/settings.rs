@@ -59,12 +59,10 @@ pub async fn get_i64(pool: &SqlitePool, key: SettingKey) -> AppResult<i64> {
         .await?
         .unwrap_or_else(|| (key.default_value().to_string(),));
 
-    value.trim().parse::<i64>().map_err(|_| {
-        AppError::Internal(format!(
-            "a {} beállítás nem szám: {value}",
-            key.as_str()
-        ))
-    })
+    value
+        .trim()
+        .parse::<i64>()
+        .map_err(|_| AppError::Internal(format!("a {} beállítás nem szám: {value}", key.as_str())))
 }
 
 /// Hiányzó alapértelmezett kulcsok pótlása (védelem régi adatbázisokra).

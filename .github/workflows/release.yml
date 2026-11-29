@@ -1,0 +1,81 @@
+name: Release
+
+# Kiadás készítése: `v*` alakú tag pusholásakor lefut, felépíti a Windows x64
+# binárist, ZIP-be csomagolja, ellenőrzőösszeget készít, és közzéteszi a
+# GitHub Release-t a csatolt fájlokkal.
+#
+# Kiadás menete:
+#   1) emeld a verziót a Cargo.toml-ban (pl. 0.1.0 -> 0.2.0)
+#   2) git add Cargo.toml Cargo.lock && git commit -m "Release v0.2.0"
+#   3) git push
+#   4) git tag -a v0.2.0 -m "Prometheus Library v0.2.0"
+#   5) git push origin v0.2.0
+
+on:
+  push:
+    tags:
+      - "v*"
+  # Kézi indítás a GitHub felületéről (Actions -> Release -> Run workflow).
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  BIN_NAME: prometheus-library
+
+jobs:
+  windows-x64:
+    name: Windows x64
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build (release, static CRT)
+        # A statikus C runtime miatt a bináris nem igényel külön
+        # Visual C++ Redistributable telepítést.
+        env:
+          RUSTFLAGS: "-C target-feature=+crt-static"
+        run: cargo build --release --locked
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}"
+          if (-not $version -or $version -eq "") { $version = "dev" }
+          $name = "$env:BIN_NAME-$version-windows-x64"
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item "target\release\$env:BIN_NAME.exe" dist\
+          Copy-Item README.md dist\
+          Copy-Item SPEC.md dist\
+          Compress-Archive -Path dist\* -DestinationPath "$name.zip" -Force
+          $hash = (Get-FileHash "$name.zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $name.zip" | Out-File "$name.zip.sha256" -Encoding ascii
+          "ASSET_NAME=$name" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ASSET_NAME }}
+          path: |
+            ${{ env.ASSET_NAME }}.zip
+            ${{ env.ASSET_NAME }}.zip.sha256
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            ${{ env.ASSET_NAME }}.zip
+            ${{ env.ASSET_NAME }}.zip.sha256
+          generate_release_notes: true
+          draft: false
+          prerelease: false

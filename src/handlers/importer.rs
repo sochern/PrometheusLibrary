@@ -11,9 +11,7 @@ use crate::db;
 use crate::error::{AppError, AppResult};
 use crate::i18n::Language;
 use crate::models::BookFilter;
-use crate::services::csv_import::{
-    self, ImportOptions, ImportReport, ImportStrategy,
-};
+use crate::services::csv_import::{self, ImportOptions, ImportReport, ImportStrategy};
 use crate::services::export::{self, ExportFormat};
 use crate::AppState;
 
@@ -43,10 +41,9 @@ async fn read_multipart(mut multipart: Multipart, dry_run_override: bool) -> App
                 if let Some(fname) = field.file_name() {
                     filename = fname.to_string();
                 }
-                let data = field
-                    .bytes()
-                    .await
-                    .map_err(|e| AppError::bad_request("err_csv_parse").with_detail(e.to_string()))?;
+                let data = field.bytes().await.map_err(|e| {
+                    AppError::bad_request("err_csv_parse").with_detail(e.to_string())
+                })?;
                 bytes = Some(data.to_vec());
             }
             "strategy" => {
@@ -75,10 +72,13 @@ async fn read_multipart(mut multipart: Multipart, dry_run_override: bool) -> App
 
     let bytes = match bytes {
         Some(b) if !b.is_empty() => b,
-        Some(_) => return Err(AppError::bad_request("err_unsupported_format").with_detail("üres fájl")),
+        Some(_) => {
+            return Err(AppError::bad_request("err_unsupported_format").with_detail("üres fájl"))
+        }
         None => {
-            return Err(AppError::bad_request("err_missing_field")
-                .with_detail("hiányzó `file` mező"))
+            return Err(
+                AppError::bad_request("err_missing_field").with_detail("hiányzó `file` mező")
+            )
         }
     };
 
@@ -151,9 +151,7 @@ fn report_json(upload: &Upload, report: &ImportReport) -> serde_json::Value {
         pairs.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
         pairs
             .into_iter()
-            .map(|(prefix, count)| {
-                serde_json::json!({ "prefix": prefix, "count": count })
-            })
+            .map(|(prefix, count)| serde_json::json!({ "prefix": prefix, "count": count }))
             .collect()
     };
 
@@ -200,7 +198,12 @@ pub struct ExportQuery {
 }
 
 fn export_filter(query: &ExportQuery) -> AppResult<BookFilter> {
-    let status = match query.status.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    let status = match query
+        .status
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         Some(raw) => Some(crate::models::BookStatus::parse(raw).ok_or_else(|| {
             AppError::bad_request("err_invalid_status").with_detail(format!("státusz: {raw}"))
         })?),
@@ -238,10 +241,7 @@ pub async fn export_books(
 }
 
 /// Kölcsönzések exportja.
-pub async fn export_loans(
-    State(state): State<AppState>,
-    Lang(lang): Lang,
-) -> AppResult<Response> {
+pub async fn export_loans(State(state): State<AppState>, Lang(lang): Lang) -> AppResult<Response> {
     let rows = db::loans::all(&state.pool).await?;
     let bytes = export::export_loans(&rows, lang);
     Ok(csv_response(
@@ -269,13 +269,7 @@ pub async fn export_inventory(
     Lang(lang): Lang,
     Query(query): Query<ExportQuery>,
 ) -> AppResult<Response> {
-    let rows = db::books::inventory(
-        &state.pool,
-        query.category.as_deref(),
-        None,
-        None,
-    )
-    .await?;
+    let rows = db::books::inventory(&state.pool, query.category.as_deref(), None, None).await?;
     let bytes = export::export_inventory_books(&rows, lang)?;
     Ok(csv_response(
         bytes,

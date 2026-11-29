@@ -141,10 +141,7 @@ pub struct BookListItem {
 }
 
 impl BookListItem {
-    pub fn category_name(
-        &self,
-        lang: crate::i18n::Language,
-    ) -> Option<&str> {
+    pub fn category_name(&self, lang: crate::i18n::Language) -> Option<&str> {
         match lang {
             crate::i18n::Language::Hu => self.category_hu.as_deref(),
             crate::i18n::Language::Uk => self.category_uk.as_deref(),
@@ -290,7 +287,10 @@ impl BookFilter {
             "created_at" => "b.created_at",
             _ => "b.location_code",
         };
-        format!("{} NULLS LAST, b.id", format_args!("{column} {}", self.sort_dir.as_sql()))
+        format!(
+            "{} NULLS LAST, b.id",
+            format_args!("{column} {}", self.sort_dir.as_sql())
+        )
     }
 }
 
@@ -307,7 +307,6 @@ pub struct BookLabel {
 
 /// Formázott időbélyeg megjelenítéshez.
 pub fn format_datetime(dt: &NaiveDateTime) -> String {
-    let as_date: DateTime<chrono::Utc> =
-        DateTime::from_naive_utc_and_offset(*dt, chrono::Utc);
+    let as_date: DateTime<chrono::Utc> = DateTime::from_naive_utc_and_offset(*dt, chrono::Utc);
     as_date.format("%Y-%m-%d %H:%M").to_string()
 }

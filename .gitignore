@@ -16,6 +16,11 @@
 /export/
 *.csv.tmp
 
+# --- Kiadási csomagok (Release assetek) ---
+/dist/
+*.zip
+*.zip.sha256
+
 # --- Környezeti változók, titkok ---
 .env
 .env.*

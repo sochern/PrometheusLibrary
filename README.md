@@ -53,6 +53,7 @@ Vagy a felületen: **Import / Export** fül → *Fájl kiválasztása* →
 | `-p`, `--port <port>` | Port (alapérték: `3000`) |
 | `--no-open` | Ne nyissa meg a böngészőt |
 | `--no-tray` | Ne hozzon létre tálcaikont (Windows) |
+| `-V`, `--version` | Verzió kiírása |
 | `-h`, `--help` | Súgó |
 
 A `--drop-db` (röviden `--drop`, `--reset`) minden táblát, nézetet és triggert
@@ -133,6 +134,7 @@ cargo run --release -- --import sample_data/dbo.booksukr.csv
 | `-p`, `--port <порт>` | Порт (типово: `3000`) |
 | `--no-open` | Не відкривати браузер |
 | `--no-tray` | Не створювати значок у лотку (Windows) |
+| `-V`, `--version` | Вивести версію |
 | `-h`, `--help` | Довідка |
 
 `--drop-db` (скорочено `--drop`, `--reset`) видаляє всі таблиці, подання та
@@ -219,6 +221,7 @@ Or from the UI: **Import / Export** tab → *Choose file* →
 | `-p`, `--port <port>` | Port (default: `3000`) |
 | `--no-open` | Do not open the browser |
 | `--no-tray` | Do not create a tray icon (Windows) |
+| `-V`, `--version` | Print the version |
 | `-h`, `--help` | Help |
 
 `--drop-db` (aliases `--drop`, `--reset`) drops every table, view and trigger,
@@ -258,6 +261,45 @@ handling.
 
 ---
 
+## Kiadások / Релізи / Releases
+
+**🇭🇺 Magyar** – A kész, futtatható Windows-verzió a GitHub **Releases** oldalon
+érhető el (`prometheus-library-vX.Y.Z-windows-x64.zip` + `.sha256`
+ellenőrzőösszeg). A bináris statikus C runtime-nal készül, ezért **nem igényel
+külön telepítést**: kicsomagolás után a `prometheus-library.exe` azonnal
+futtatható.
+
+**🇺🇦 Українська** – Готова робоча версія для Windows доступна на сторінці
+**Releases** (`prometheus-library-vX.Y.Z-windows-x64.zip` + контрольна сума
+`.sha256`). Бінарний файл зібрано зі статичним C runtime, тому **не потребує
+окремого встановлення**: після розпакування `prometheus-library.exe` одразу
+готовий до запуску.
+
+**🇬🇧 English** – The ready-to-run Windows build is published on the GitHub
+**Releases** page (`prometheus-library-vX.Y.Z-windows-x64.zip` + `.sha256`
+checksum). The binary is built with a static C runtime, so it **needs no
+separate installation**: unzip and run `prometheus-library.exe`.
+
+Új kiadás készítése / Створення нового релізу / Creating a new release
+(a `.github/workflows/release.yml` automatikusan lefut):
+
+```bash
+# 1) verzió emelése a Cargo.toml-ban (pl. 0.1.0 -> 0.2.0)
+# 2) commit és push
+git add Cargo.toml Cargo.lock
+git commit -m "Release v0.2.0"
+git push
+# 3) tag és push -> a CI buildel és közzéteszi a Release-t
+git tag -a v0.2.0 -m "Prometheus Library v0.2.0"
+git push origin v0.2.0
+```
+
+A `.github/workflows/ci.yml` minden push és pull request esetén lefuttatja a
+`cargo fmt --check`, `cargo clippy -D warnings` és `cargo test` ellenőrzéseket
+Windows és Linux alatt.
+
+---
+
 ## Projektstruktúra / Структура / Project layout
 
 ```
@@ -265,6 +307,10 @@ PrometheusLibrary/
 ├── Cargo.toml
 ├── README.md
 ├── SPEC.md
+├── .github/
+│   └── workflows/
+│       ├── ci.yml                   # fmt + clippy + teszt (Windows és Linux)
+│       └── release.yml              # v* tag -> Windows ZIP + SHA256 + Release
 ├── migrations/
 │   └── 20240101000000_init.sql      # séma + FTS5 + 22 kategória (3 nyelven)
 ├── static/                          # beágyazott webes felület (rust-embed)
@@ -274,7 +320,7 @@ PrometheusLibrary/
 ├── sample_data/
 │   └── dbo.booksukr.csv             # valós, zajos forrás (4243 sor)
 └── src/
-    ├── main.rs                      # CLI: --db/--import/--port/--no-open/--no-tray/--dry-run/--drop-db
+    ├── main.rs                      # CLI: --db/--import/--port/--no-open/--no-tray/--dry-run/--drop-db/--version
     ├── lib.rs                       # AppState + Router
     ├── error.rs                     # AppError → háromnyelvű JSON hibaválasz
     ├── tray/                        # (Windows) rendszerterületi tálcaikon

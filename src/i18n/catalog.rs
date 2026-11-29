@@ -5,28 +5,78 @@
 
 /// `(prefix, name_hu, name_uk, name_en)` – pontosan 22 előtag.
 pub const CATEGORY_PREFIXES: [(&str, &str, &str, &str); 22] = [
-    ("Лі", "Szépirodalom", "Художня література", "Fiction / Literature"),
+    (
+        "Лі",
+        "Szépirodalom",
+        "Художня література",
+        "Fiction / Literature",
+    ),
     ("Іс", "Történelem", "Історична література", "History"),
     ("По", "Költészet", "Поезія", "Poetry"),
     ("Каз", "Mesék", "Казки", "Fairy tales"),
-    ("Інш", "Idegen nyelvű kiadványok", "Іншомовні видання", "Foreign-language editions"),
+    (
+        "Інш",
+        "Idegen nyelvű kiadványok",
+        "Іншомовні видання",
+        "Foreign-language editions",
+    ),
     ("Під", "Tankönyvek", "Підручники та посібники", "Textbooks"),
-    ("Тур", "Turizmus és honismeret", "Туризм і краєзнавство", "Tourism & local history"),
-    ("Імя", "Életrajzok", "Видатні імена та біографії", "Biographies"),
-    ("Укр", "Ukrajinisztika", "Українознавство", "Ukrainian studies"),
+    (
+        "Тур",
+        "Turizmus és honismeret",
+        "Туризм і краєзнавство",
+        "Tourism & local history",
+    ),
+    (
+        "Імя",
+        "Életrajzok",
+        "Видатні імена та біографії",
+        "Biographies",
+    ),
+    (
+        "Укр",
+        "Ukrajinisztika",
+        "Українознавство",
+        "Ukrainian studies",
+    ),
     ("Рел", "Vallás", "Релігія", "Religion"),
     ("Діа", "Diaszpóra", "Діаспора", "Diaspora"),
     ("Пол", "Politika", "Політика", "Politics"),
     ("Нар", "Néprajz", "Народознавство", "Folklore & ethnography"),
-    ("Чит", "Olvasókönyvek", "Позакласне читання", "Graded readers"),
+    (
+        "Чит",
+        "Olvasókönyvek",
+        "Позакласне читання",
+        "Graded readers",
+    ),
     ("Сло", "Szótárak", "Словники", "Dictionaries"),
     ("Мист", "Művészet", "Мистецтво", "Art"),
     ("Енц", "Enciklopédiák", "Енциклопедії", "Encyclopedias"),
-    ("Пуб", "Publicisztika", "Публіцистика", "Journalism & essays"),
+    (
+        "Пуб",
+        "Publicisztika",
+        "Публіцистика",
+        "Journalism & essays",
+    ),
     ("Вір", "Versek", "Вірші", "Poems"),
-    ("Дов", "Kézikönyvek", "Довідкова література", "Reference works"),
-    ("Бук", "Ábécéskönyvek", "Букварі та абетки", "Primers & alphabets"),
-    ("Інд", "Egyedi kiadványok", "Індивідуальний фонд", "Individual holdings"),
+    (
+        "Дов",
+        "Kézikönyvek",
+        "Довідкова література",
+        "Reference works",
+    ),
+    (
+        "Бук",
+        "Ábécéskönyvek",
+        "Букварі та абетки",
+        "Primers & alphabets",
+    ),
+    (
+        "Інд",
+        "Egyedi kiadványok",
+        "Індивідуальний фонд",
+        "Individual holdings",
+    ),
 ];
 
 /// Kategória keresése előtag alapján: `(hu, uk, en)`.

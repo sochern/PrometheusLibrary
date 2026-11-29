@@ -7,9 +7,7 @@ pub mod loan;
 pub mod member;
 pub mod settings;
 
-pub use book::{
-    Book, BookFilter, BookLabel, BookListItem, BookPatch, BookStatus, NewBook,
-};
+pub use book::{Book, BookFilter, BookLabel, BookListItem, BookPatch, BookStatus, NewBook};
 pub use category::{Category, NewCategory};
 pub use dashboard::{CategoryBreakdown, DashboardStats, DueWarning, TopBook, TopMember};
 pub use loan::{Loan, LoanDecision, LoanDetail, LoanPolicy, LoanStatus, NewLoan};

@@ -65,7 +65,10 @@ pub fn router(state: AppState) -> Router {
         .route("/i18n/{lang}", get(api::translations))
         // Kategóriák
         .route("/categories", get(api::list_categories))
-        .route("/categories/{prefix}/next-location", get(api::next_location))
+        .route(
+            "/categories/{prefix}/next-location",
+            get(api::next_location),
+        )
         // Könyvek
         .route("/books", get(api::list_books).post(api::create_book))
         .route(

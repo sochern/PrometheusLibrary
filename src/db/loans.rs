@@ -5,9 +5,7 @@ use sqlx::{QueryBuilder, Sqlite, SqlitePool};
 
 use super::{books, members, settings};
 use crate::error::{AppError, AppResult};
-use crate::models::{
-    BookStatus, LoanDetail, LoanDecision, LoanPolicy, LoanStatus, NewLoan,
-};
+use crate::models::{BookStatus, LoanDecision, LoanDetail, LoanPolicy, LoanStatus, NewLoan};
 
 /// Illesztett oszloplista a kölcsönzés-részletekhez.
 const DETAIL_COLUMNS: &str = "l.id, l.book_id, l.member_id, l.borrowed_at, l.due_date,
@@ -39,22 +37,25 @@ pub async fn issue(pool: &SqlitePool, new: &NewLoan) -> AppResult<i64> {
             .await?
             .ok_or_else(|| AppError::not_found("err_book_not_found"))?;
 
-    let (active_loans,): (i64,) = sqlx::query_as(
-        "SELECT COUNT(*) FROM loans WHERE member_id = ?1 AND returned_at IS NULL",
-    )
-    .bind(new.member_id)
-    .fetch_one(&mut *tx)
-    .await?;
+    let (active_loans,): (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM loans WHERE member_id = ?1 AND returned_at IS NULL")
+            .bind(new.member_id)
+            .fetch_one(&mut *tx)
+            .await?;
 
-    let (book_active,): (i64,) = sqlx::query_as(
-        "SELECT COUNT(*) FROM loans WHERE book_id = ?1 AND returned_at IS NULL",
-    )
-    .bind(new.book_id)
-    .fetch_one(&mut *tx)
-    .await?;
+    let (book_active,): (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM loans WHERE book_id = ?1 AND returned_at IS NULL")
+            .bind(new.book_id)
+            .fetch_one(&mut *tx)
+            .await?;
 
     let book_state = BookStatus::parse(&book_status_raw).unwrap_or(BookStatus::Available);
-    let decision = policy.can_lend(member_active != 0, active_loans, book_state, book_active > 0);
+    let decision = policy.can_lend(
+        member_active != 0,
+        active_loans,
+        book_state,
+        book_active > 0,
+    );
 
     if !decision.is_allowed() {
         let key = decision.error_key().unwrap_or("err_validation");
@@ -79,7 +80,12 @@ pub async fn issue(pool: &SqlitePool, new: &NewLoan) -> AppResult<i64> {
     .bind(new.member_id)
     .bind(now)
     .bind(due)
-    .bind(new.notes.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+    .bind(
+        new.notes
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty()),
+    )
     .execute(&mut *tx)
     .await?;
 
@@ -123,12 +129,12 @@ pub async fn return_loan(pool: &SqlitePool, loan_id: i64, note: Option<&str>) ->
         .await?;
 
     // A példány visszakerül a polcra – kivéve, ha időközben sérültnek/elveszettnek jelölték.
-    let new_status = if book_status == "damaged" || book_status == "lost" || book_status == "archived"
-    {
-        book_status
-    } else {
-        "available".to_string()
-    };
+    let new_status =
+        if book_status == "damaged" || book_status == "lost" || book_status == "archived" {
+            book_status
+        } else {
+            "available".to_string()
+        };
 
     sqlx::query("UPDATE books SET status = ?2, updated_at = datetime('now') WHERE id = ?1")
         .bind(book_id)
@@ -141,7 +147,11 @@ pub async fn return_loan(pool: &SqlitePool, loan_id: i64, note: Option<&str>) ->
 }
 
 /// Határidő-hosszabbítás (`+14` / `+30` nap, vagy beállítás szerinti érték).
-pub async fn extend(pool: &SqlitePool, loan_id: i64, days: Option<i64>) -> AppResult<chrono::NaiveDateTime> {
+pub async fn extend(
+    pool: &SqlitePool,
+    loan_id: i64,
+    days: Option<i64>,
+) -> AppResult<chrono::NaiveDateTime> {
     let policy: LoanPolicy = settings::load(pool).await?.loan_policy();
     let days = days.unwrap_or(policy.extension_days).clamp(1, 365);
 
@@ -199,7 +209,10 @@ pub async fn list_overdue(pool: &SqlitePool) -> AppResult<Vec<LoanDetail>> {
 }
 
 /// Lezárt kölcsönzések, opcionális olvasó-szűrővel.
-pub async fn list_returned(pool: &SqlitePool, member_id: Option<i64>) -> AppResult<Vec<LoanDetail>> {
+pub async fn list_returned(
+    pool: &SqlitePool,
+    member_id: Option<i64>,
+) -> AppResult<Vec<LoanDetail>> {
     let mut qb: QueryBuilder<Sqlite> = QueryBuilder::new("SELECT ");
     qb.push(DETAIL_COLUMNS);
     qb.push(DETAIL_FROM);

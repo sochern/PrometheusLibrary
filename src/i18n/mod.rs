@@ -75,7 +75,11 @@ impl Language {
             let mut bits = part.split(';');
             let tag = bits.next().unwrap_or("").trim();
             let q = bits
-                .find_map(|p| p.trim().strip_prefix("q=").and_then(|v| v.parse::<f32>().ok()))
+                .find_map(|p| {
+                    p.trim()
+                        .strip_prefix("q=")
+                        .and_then(|v| v.parse::<f32>().ok())
+                })
                 .unwrap_or(1.0);
             if let Some(lang) = Language::parse(tag) {
                 if best.map(|(bq, _)| q > bq).unwrap_or(true) {
@@ -188,7 +192,10 @@ mod tests {
         for (prefix, hu, uk, en) in catalog::CATEGORY_PREFIXES {
             assert!(!prefix.is_empty());
             assert!(!hu.is_empty() && !uk.is_empty() && !en.is_empty());
-            assert!(catalog::lookup(prefix).is_some(), "hiányzó kategória: {prefix}");
+            assert!(
+                catalog::lookup(prefix).is_some(),
+                "hiányzó kategória: {prefix}"
+            );
         }
     }
 }

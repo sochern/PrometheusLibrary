@@ -8,4 +8,4 @@ pub use csv_import::{
     parse_csv_reader, parse_page_count, parse_year, CleanBook, ImportOptions, ImportReport,
     ImportRowProblem, ImportStrategy, ProblemKind, RawRecord, YearParse,
 };
-pub use export::{ExportFormat, CsvExporter};
+pub use export::{CsvExporter, ExportFormat};

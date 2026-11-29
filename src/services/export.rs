@@ -4,7 +4,7 @@
 use serde::Serialize;
 
 use crate::error::AppResult;
-use crate::i18n::{Language, t};
+use crate::i18n::{t, Language};
 use crate::models::{Book, LoanDetail, Member};
 
 /// Az export típusa.
@@ -365,7 +365,8 @@ mod tests {
                 .unwrap(),
         };
 
-        let hu = String::from_utf8(export_members(&[member.clone()], Language::Hu)).unwrap();
+        let hu =
+            String::from_utf8(export_members(std::slice::from_ref(&member), Language::Hu)).unwrap();
         assert!(hu.contains("Igen"));
         let en = String::from_utf8(export_members(&[member], Language::En)).unwrap();
         assert!(en.contains("Yes"));
@@ -375,10 +376,7 @@ mod tests {
     fn export_format_parses_aliases() {
         assert_eq!(ExportFormat::parse("books"), Some(ExportFormat::Books));
         assert_eq!(ExportFormat::parse("LOANS"), Some(ExportFormat::Loans));
-        assert_eq!(
-            ExportFormat::parse("olvasok"),
-            Some(ExportFormat::Members)
-        );
+        assert_eq!(ExportFormat::parse("olvasok"), Some(ExportFormat::Members));
         assert_eq!(ExportFormat::parse("ismeretlen"), None);
     }
 

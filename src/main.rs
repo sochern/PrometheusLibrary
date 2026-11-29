@@ -4,7 +4,7 @@
 //! `http://127.0.0.1:3000` címen, és opcionálisan megnyitja a böngészőt.
 //! Parancssori argumentumként egy CSV fájl is átadható azonnali importáláshoz.
 //!
-//! CLI: `--db` / `--import` / `--dry-run` / `--drop-db` / `--port` / `--no-open` / `--no-tray`.
+//! CLI: `--db` / `--import` / `--dry-run` / `--drop-db` / `--port` / `--no-open` / `--no-tray` / `--version`.
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -56,6 +56,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--drop-db" | "--drop" | "--reset" => drop_db = true,
             "--help" | "-h" => {
                 print_help();
+                return Ok(());
+            }
+            "--version" | "-V" => {
+                println!("prometheus-library {}", env!("CARGO_PKG_VERSION"));
                 return Ok(());
             }
             "-" => {}
@@ -113,7 +117,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let url = format!("http://127.0.0.1:{port}");
 
     tracing::info!(%url, "a szerver elindult");
-    println!("\n  {url}  ({})", "háromnyelvű felület: hu / uk / en");
+    println!("\n  {url}  (háromnyelvű felület: hu / uk / en)");
     #[cfg(windows)]
     if use_tray {
         println!("  A tálcaikon jobb egérgombjával: Beállítások / Névjegy / Kilépés");
@@ -171,7 +175,10 @@ async fn run_with_tray(
     let server = std::thread::Builder::new()
         .name("axum-server".to_string())
         .spawn(move || {
-            let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
+            let runtime = match tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()
+            {
                 Ok(runtime) => runtime,
                 Err(e) => {
                     tracing::error!(error = %e, "a tokio runtime nem hozható létre");
@@ -295,6 +302,7 @@ Opciók:
   -p, --port <PORT>     Port (alapérték: 3000)
   --no-open             Ne nyissa meg a böngészőt
   --no-tray             Ne indítsa a tálcaikont (Windows)
+  -V, --version         Verzió kiírása
   -h, --help            Ez a súgó
 
 Példák:

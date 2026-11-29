@@ -1,7 +1,7 @@
 //! Adatbázis-réteg: kapcsolat, migrációk, beállítások és lekérdezés-segédek.
 
-pub mod categories;
 pub mod books;
+pub mod categories;
 pub mod loans;
 pub mod members;
 pub mod reports;
@@ -158,9 +158,7 @@ pub async fn drop_and_migrate(pool: &SqlitePool) -> AppResult<DropReport> {
 }
 
 /// A `sqlite_master`-ben nyilvántartott objektumok típus szerint.
-async fn list_objects(
-    conn: &mut sqlx::SqliteConnection,
-) -> AppResult<Vec<(&'static str, String)>> {
+async fn list_objects(conn: &mut sqlx::SqliteConnection) -> AppResult<Vec<(&'static str, String)>> {
     let mut objects: Vec<(&'static str, String)> = Vec::new();
 
     // A nézeteket és triggereket előbb, hogy ne hivatkozzanak hiányzó táblákra.
@@ -194,9 +192,7 @@ async fn list_objects(
 
 /// `true`, ha `name` egy FTS5 virtuális tábla árnyéktáblája.
 fn is_shadow_table(name: &str, virtuals: &[String]) -> bool {
-    virtuals
-        .iter()
-        .any(|v| name.starts_with(&format!("{v}_")))
+    virtuals.iter().any(|v| name.starts_with(&format!("{v}_")))
 }
 
 /// SQLite-azonosító idézőjelek közé tétele (a beágyazott `"` duplázásával).
@@ -239,7 +235,10 @@ mod tests {
         assert!(is_shadow_table("books_fts_data", &virtuals));
         assert!(is_shadow_table("books_fts_idx", &virtuals));
         assert!(is_shadow_table("books_fts_config", &virtuals));
-        assert!(!is_shadow_table("books_fts", &virtuals), "a virtuális tábla nem árnyék");
+        assert!(
+            !is_shadow_table("books_fts", &virtuals),
+            "a virtuális tábla nem árnyék"
+        );
         assert!(!is_shadow_table("books", &virtuals));
         assert!(!is_shadow_table("members", &virtuals));
     }
@@ -276,12 +275,11 @@ mod tests {
         assert_eq!(categories, 22, "a 22 kategória újra létrejött");
 
         // A nézet és a triggerek is visszaálltak.
-        let triggers: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger'",
-        )
-        .fetch_one(&pool)
-        .await
-        .expect("triggerek");
+        let triggers: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger'")
+                .fetch_one(&pool)
+                .await
+                .expect("triggerek");
         assert!(triggers > 0, "a triggerek újra létrejöttek");
     }
 }

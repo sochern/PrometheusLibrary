@@ -134,9 +134,14 @@ pub enum LoanDecision {
     /// Az olvasó nem aktív.
     MemberInactive,
     /// Az olvasónak már túl sok könyve van.
-    TooManyLoans { active: i64, max: i64 },
+    TooManyLoans {
+        active: i64,
+        max: i64,
+    },
     /// A példány nem kölcsönözhető (státusz vagy már kikölcsönözték).
-    NotLendable { status: &'static str },
+    NotLendable {
+        status: &'static str,
+    },
 }
 
 impl LoanDecision {

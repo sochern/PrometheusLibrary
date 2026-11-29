@@ -59,7 +59,10 @@ pub async fn translations(Path(lang): Path<String>) -> Json<BTreeMap<String, Str
     }
 
     map.insert("_language".to_string(), requested.code().to_string());
-    map.insert("app_name".to_string(), i18n::t(requested, "app_name").to_string());
+    map.insert(
+        "app_name".to_string(),
+        i18n::t(requested, "app_name").to_string(),
+    );
     Json(map)
 }
 
@@ -105,13 +108,16 @@ pub struct BookListQuery {
 
 impl BookListQuery {
     fn into_filter(self) -> AppResult<BookFilter> {
-        let status = match self.status.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-            Some(raw) => {
-                Some(BookStatus::parse(raw).ok_or_else(|| {
-                    AppError::bad_request("err_invalid_status")
-                        .with_detail(format!("ismeretlen státusz: {raw}"))
-                })?)
-            }
+        let status = match self
+            .status
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            Some(raw) => Some(BookStatus::parse(raw).ok_or_else(|| {
+                AppError::bad_request("err_invalid_status")
+                    .with_detail(format!("ismeretlen státusz: {raw}"))
+            })?),
             None => None,
         };
 
@@ -171,7 +177,8 @@ pub async fn create_book(
         .is_none()
     {
         if let Some(prefix) = new_book.category_prefix.clone() {
-            new_book.location_code = Some(db::books::next_free_location(&state.pool, &prefix).await?);
+            new_book.location_code =
+                Some(db::books::next_free_location(&state.pool, &prefix).await?);
         }
     }
     if let Some(prefix) = new_book.category_prefix.clone() {
@@ -210,7 +217,9 @@ pub async fn update_book(
         status: payload.status,
     };
     db::books::update(&state.pool, id, &patch).await?;
-    Ok(Json(serde_json::json!({ "book": db::books::get(&state.pool, id).await? })))
+    Ok(Json(
+        serde_json::json!({ "book": db::books::get(&state.pool, id).await? }),
+    ))
 }
 
 pub async fn patch_book(
@@ -222,7 +231,9 @@ pub async fn patch_book(
         ensure_category(&state.pool, &prefix).await?;
     }
     db::books::update(&state.pool, id, &payload).await?;
-    Ok(Json(serde_json::json!({ "book": db::books::get(&state.pool, id).await? })))
+    Ok(Json(
+        serde_json::json!({ "book": db::books::get(&state.pool, id).await? }),
+    ))
 }
 
 pub async fn delete_book(
@@ -248,7 +259,9 @@ pub async fn set_book_status(
             .with_detail(format!("ismeretlen státusz: {}", payload.status))
     })?;
     db::books::set_status(&state.pool, id, status).await?;
-    Ok(Json(serde_json::json!({ "id": id, "status": status.as_str() })))
+    Ok(Json(
+        serde_json::json!({ "id": id, "status": status.as_str() }),
+    ))
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -368,7 +381,9 @@ pub async fn update_member(
         is_active: payload.is_active,
     };
     db::members::update(&state.pool, id, &patch).await?;
-    Ok(Json(serde_json::json!({ "member": db::members::get(&state.pool, id).await? })))
+    Ok(Json(
+        serde_json::json!({ "member": db::members::get(&state.pool, id).await? }),
+    ))
 }
 
 pub async fn patch_member(
@@ -377,7 +392,9 @@ pub async fn patch_member(
     Json(payload): Json<crate::models::MemberPatch>,
 ) -> AppResult<Json<serde_json::Value>> {
     db::members::update(&state.pool, id, &payload).await?;
-    Ok(Json(serde_json::json!({ "member": db::members::get(&state.pool, id).await? })))
+    Ok(Json(
+        serde_json::json!({ "member": db::members::get(&state.pool, id).await? }),
+    ))
 }
 
 #[derive(Debug, Deserialize)]
@@ -391,7 +408,9 @@ pub async fn set_member_active(
     Json(payload): Json<ActivePayload>,
 ) -> AppResult<Json<serde_json::Value>> {
     db::members::set_active(&state.pool, id, payload.is_active).await?;
-    Ok(Json(serde_json::json!({ "id": id, "is_active": payload.is_active })))
+    Ok(Json(
+        serde_json::json!({ "id": id, "is_active": payload.is_active }),
+    ))
 }
 
 pub async fn delete_member(
@@ -406,14 +425,17 @@ pub async fn delete_member(
 pub struct MemberSearchQuery {
     pub q: Option<String>,
     pub limit: Option<i64>,
-}pub async fn search_members(
+}
+pub async fn search_members(
     State(state): State<AppState>,
     Query(query): Query<MemberSearchQuery>,
 ) -> AppResult<Json<serde_json::Value>> {
     let term = query.q.unwrap_or_default();
     let limit = query.limit.unwrap_or(20);
     let items = if term.trim().is_empty() {
-        db::members::list(&state.pool, None, false, 1, limit).await?.items
+        db::members::list(&state.pool, None, false, 1, limit)
+            .await?
+            .items
     } else {
         db::members::search(&state.pool, &term, limit).await?
     };
@@ -437,8 +459,16 @@ pub async fn list_loans(
 ) -> AppResult<Json<serde_json::Value>> {
     let today = chrono::Utc::now().naive_utc().date();
     let (active, overdue, returned) = match query.state.as_deref() {
-        Some("active") => (db::loans::list_active(&state.pool, query.member_id).await?, Vec::new(), Vec::new()),
-        Some("overdue") => (Vec::new(), db::loans::list_overdue(&state.pool).await?, Vec::new()),
+        Some("active") => (
+            db::loans::list_active(&state.pool, query.member_id).await?,
+            Vec::new(),
+            Vec::new(),
+        ),
+        Some("overdue") => (
+            Vec::new(),
+            db::loans::list_overdue(&state.pool).await?,
+            Vec::new(),
+        ),
         Some("returned") => (
             Vec::new(),
             Vec::new(),
@@ -459,7 +489,9 @@ pub async fn list_loans(
     })))
 }
 
-pub async fn list_overdue_loans(State(state): State<AppState>) -> AppResult<Json<serde_json::Value>> {
+pub async fn list_overdue_loans(
+    State(state): State<AppState>,
+) -> AppResult<Json<serde_json::Value>> {
     let today = chrono::Utc::now().naive_utc().date();
     let overdue = db::loans::list_overdue(&state.pool).await?;
     Ok(Json(serde_json::json!({
@@ -500,7 +532,9 @@ pub async fn return_loan(
 ) -> AppResult<Json<serde_json::Value>> {
     let notes = payload.and_then(|Json(p)| p.notes);
     db::loans::return_loan(&state.pool, id, notes.as_deref()).await?;
-    Ok(Json(serde_json::json!({ "id": id, "loan": db::loans::get(&state.pool, id).await? })))
+    Ok(Json(
+        serde_json::json!({ "id": id, "loan": db::loans::get(&state.pool, id).await? }),
+    ))
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -550,8 +584,7 @@ pub async fn dashboard(State(state): State<AppState>) -> AppResult<Json<serde_js
     let stats = db::reports::dashboard_stats(&state.pool).await?;
     let breakdown = db::reports::category_breakdown(&state.pool).await?;
     let overdue = db::reports::overdue_warnings(&state.pool, 50).await?;
-    let due_soon =
-        db::reports::due_soon_warnings(&state.pool, settings.due_soon_days, 50).await?;
+    let due_soon = db::reports::due_soon_warnings(&state.pool, settings.due_soon_days, 50).await?;
 
     Ok(Json(serde_json::json!({
         "stats": stats,
@@ -670,8 +703,9 @@ fn validate_positive(value: i64, min: i64, max: i64, field: &'static str) -> App
     if (min..=max).contains(&value) {
         Ok(())
     } else {
-        Err(AppError::bad_request("err_validation")
-            .with_detail(format!("{field}: {value} a [{min}, {max}] tartományon kívül esik")))
+        Err(AppError::bad_request("err_validation").with_detail(format!(
+            "{field}: {value} a [{min}, {max}] tartományon kívül esik"
+        )))
     }
 }
 

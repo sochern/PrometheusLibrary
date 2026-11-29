@@ -3,8 +3,8 @@
 use sqlx::{QueryBuilder, Sqlite, SqlitePool};
 
 use crate::error::{AppError, AppResult};
-use crate::models::{Member, MemberDetail, MemberPatch, NewMember, Page};
 use crate::models::member::generate_card_number;
+use crate::models::{Member, MemberDetail, MemberPatch, NewMember, Page};
 
 /// Lapozott, kereshető olvasólista.
 pub async fn list(
@@ -18,7 +18,8 @@ pub async fn list(
     let per_page = per_page.clamp(1, 200);
     let offset = (page - 1) * per_page;
 
-    let mut count_qb: QueryBuilder<Sqlite> = QueryBuilder::new("SELECT COUNT(*) FROM members WHERE 1=1 ");
+    let mut count_qb: QueryBuilder<Sqlite> =
+        QueryBuilder::new("SELECT COUNT(*) FROM members WHERE 1=1 ");
     push_search(&mut count_qb, q, active_only);
     let total: i64 = count_qb.build_query_scalar().fetch_one(pool).await?;
 
@@ -97,7 +98,12 @@ pub async fn insert(pool: &SqlitePool, new: &NewMember) -> AppResult<i64> {
     // A név nem kötelező – hiányos adatokkal is létrehozható olvasó.
     let full_name = new.full_name.trim();
 
-    let card_number = match new.card_number.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    let card_number = match new
+        .card_number
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         Some(card) => card.to_string(),
         None => generate_card_number(next_sequence(pool).await?),
     };
@@ -142,7 +148,12 @@ pub async fn update(pool: &SqlitePool, id: i64, patch: &MemberPatch) -> AppResul
         None => existing.full_name,
     };
 
-    let card_number = match patch.card_number.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    let card_number = match patch
+        .card_number
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         Some(card) => {
             if let Some(other) = get_by_card(pool, card).await? {
                 if other.id != id {

@@ -3,7 +3,9 @@
 use sqlx::{QueryBuilder, Sqlite, SqlitePool};
 
 use crate::error::{AppError, AppResult};
-use crate::models::{Book, BookFilter, BookListItem, BookStatus, NewBook, Page, BookPatch, BookLabel};
+use crate::models::{
+    Book, BookFilter, BookLabel, BookListItem, BookPatch, BookStatus, NewBook, Page,
+};
 
 /// Oszloplista a `books` + `categories` illesztett listanézethez.
 const LIST_COLUMNS: &str = "b.id, b.legacy_id, b.title, b.author, b.publisher, b.publish_year,
@@ -21,9 +23,9 @@ const LIST_COLUMNS: &str = "b.id, b.legacy_id, b.title, b.author, b.publisher, b
 pub fn fts_query(input: &str) -> Option<String> {
     let tokens: Vec<String> = input
         .split_whitespace()
-        .map(|t| t.trim_matches(|c: char| {
-            matches!(c, '"' | '\'' | '*' | '(' | ')' | '-' | '+' | '^')
-        }))
+        .map(|t| {
+            t.trim_matches(|c: char| matches!(c, '"' | '\'' | '*' | '(' | ')' | '-' | '+' | '^'))
+        })
         .filter(|t| !t.is_empty())
         .map(|t| format!("\"{}\"*", t.replace('"', "\"\"")))
         .collect();
@@ -76,10 +78,12 @@ fn push_filters(qb: &mut QueryBuilder<Sqlite>, filter: &BookFilter, fts: Option<
             .push(") ");
     }
     if let Some(category) = filter.category.as_deref().filter(|c| !c.trim().is_empty()) {
-        qb.push(" AND b.category_prefix = ").push_bind(category.to_string());
+        qb.push(" AND b.category_prefix = ")
+            .push_bind(category.to_string());
     }
     if let Some(status) = filter.status {
-        qb.push(" AND b.status = ").push_bind(status.as_str().to_string());
+        qb.push(" AND b.status = ")
+            .push_bind(status.as_str().to_string());
     }
     if let Some(from) = filter.year_from {
         qb.push(" AND b.publish_year >= ").push_bind(from);
@@ -87,11 +91,21 @@ fn push_filters(qb: &mut QueryBuilder<Sqlite>, filter: &BookFilter, fts: Option<
     if let Some(to) = filter.year_to {
         qb.push(" AND b.publish_year <= ").push_bind(to);
     }
-    if let Some(from) = filter.location_from.as_deref().filter(|s| !s.trim().is_empty()) {
-        qb.push(" AND b.location_code >= ").push_bind(from.trim().to_string());
+    if let Some(from) = filter
+        .location_from
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+    {
+        qb.push(" AND b.location_code >= ")
+            .push_bind(from.trim().to_string());
     }
-    if let Some(to) = filter.location_to.as_deref().filter(|s| !s.trim().is_empty()) {
-        qb.push(" AND b.location_code <= ").push_bind(to.trim().to_string());
+    if let Some(to) = filter
+        .location_to
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+    {
+        qb.push(" AND b.location_code <= ")
+            .push_bind(to.trim().to_string());
     }
 }
 
@@ -211,14 +225,13 @@ pub async fn update(pool: &SqlitePool, id: i64, patch: &BookPatch) -> AppResult<
 
 /// Státusz beállítása (selejtezés, sérült, elveszett, stb.).
 pub async fn set_status(pool: &SqlitePool, id: i64, status: BookStatus) -> AppResult<()> {
-    let affected = sqlx::query(
-        "UPDATE books SET status = ?2, updated_at = datetime('now') WHERE id = ?1",
-    )
-    .bind(id)
-    .bind(status.as_str())
-    .execute(pool)
-    .await?
-    .rows_affected();
+    let affected =
+        sqlx::query("UPDATE books SET status = ?2, updated_at = datetime('now') WHERE id = ?1")
+            .bind(id)
+            .bind(status.as_str())
+            .execute(pool)
+            .await?
+            .rows_affected();
 
     if affected == 0 {
         return Err(AppError::not_found("err_book_not_found"));
@@ -280,8 +293,9 @@ pub async fn duplicate(pool: &SqlitePool, id: i64, new_location: Option<String>)
 pub async fn next_free_location(pool: &SqlitePool, prefix: &str) -> AppResult<String> {
     let prefix = prefix.trim();
     if prefix.is_empty() {
-        return Err(AppError::bad_request("err_invalid_request")
-            .with_detail("hiányzó kategória-előtag"));
+        return Err(
+            AppError::bad_request("err_invalid_request").with_detail("hiányzó kategória-előtag")
+        );
     }
 
     let rows: Vec<(Option<String>,)> =
@@ -327,13 +341,16 @@ pub async fn inventory(
     );
 
     if let Some(c) = category.filter(|c| !c.trim().is_empty()) {
-        qb.push(" AND category_prefix = ").push_bind(c.trim().to_string());
+        qb.push(" AND category_prefix = ")
+            .push_bind(c.trim().to_string());
     }
     if let Some(f) = from.filter(|s| !s.trim().is_empty()) {
-        qb.push(" AND location_code >= ").push_bind(f.trim().to_string());
+        qb.push(" AND location_code >= ")
+            .push_bind(f.trim().to_string());
     }
     if let Some(t) = to.filter(|s| !s.trim().is_empty()) {
-        qb.push(" AND location_code <= ").push_bind(t.trim().to_string());
+        qb.push(" AND location_code <= ")
+            .push_bind(t.trim().to_string());
     }
     qb.push(" ORDER BY location_code ");
 
@@ -349,7 +366,11 @@ pub async fn all_filtered(pool: &SqlitePool, filter: &BookFilter) -> AppResult<V
                 b.location_code, b.category_prefix, b.status, b.created_at, b.updated_at
          FROM books b ",
     );
-    push_filters(&mut qb, filter, filter.q.as_deref().and_then(fts_query).as_deref());
+    push_filters(
+        &mut qb,
+        filter,
+        filter.q.as_deref().and_then(fts_query).as_deref(),
+    );
     qb.push(" ORDER BY b.location_code ");
     let rows = qb.build_query_as::<Book>().fetch_all(pool).await?;
     Ok(rows)

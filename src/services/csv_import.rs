@@ -253,7 +253,12 @@ impl CleanBook {
     /// ezért kimaradnak; minden más sor – hiányos mezőkkel is – importálódik.
     pub fn is_blank(&self) -> bool {
         self.title.trim().is_empty()
-            && self.location_code.as_deref().unwrap_or("").trim().is_empty()
+            && self
+                .location_code
+                .as_deref()
+                .unwrap_or("")
+                .trim()
+                .is_empty()
             && self.isbn.as_deref().unwrap_or("").trim().is_empty()
             && self.author.as_deref().unwrap_or("").trim().is_empty()
             && self.publisher.as_deref().unwrap_or("").trim().is_empty()
@@ -291,7 +296,9 @@ impl Field {
                 Field::LegacyId
             }
             "title" | "nazva" | "nazvanie" | "назва" | "cim" => Field::Title,
-            "press" | "publisher" | "vydavnytstvo" | "видавництво" | "kiado" => Field::Publisher,
+            "press" | "publisher" | "vydavnytstvo" | "видавництво" | "kiado" => {
+                Field::Publisher
+            }
             "publishdate" | "publish_date" | "date" | "year" | "rik" | "рік" | "ev" => {
                 Field::PublishDate
             }
@@ -567,7 +574,10 @@ pub fn extract_prefix(location: &str) -> Option<String> {
         return None;
     }
     // Csupa számjegy / írásjel → nem előtag (`"1"`, `"147"`, `"---"`).
-    if first.chars().all(|c| c.is_ascii_digit() || !c.is_alphanumeric()) {
+    if first
+        .chars()
+        .all(|c| c.is_ascii_digit() || !c.is_alphanumeric())
+    {
         return None;
     }
 
@@ -784,9 +794,14 @@ fn describe_warning(kind: ProblemKind, cleaned: &CleanBook, record: &RawRecord) 
             format!("nem értelmezhető évszám: {:?}", record.publish_date_raw)
         }
         ProblemKind::MissingLocation => "hiányzó jelzet (loc)".to_string(),
-        ProblemKind::MissingPageCount => format!("érvénytelen oldalszám: {:?}", record.page_count_raw),
+        ProblemKind::MissingPageCount => {
+            format!("érvénytelen oldalszám: {:?}", record.page_count_raw)
+        }
         ProblemKind::SuspiciousIsbn => {
-            format!("gyanús ISBN: {:?}", cleaned.isbn.clone().unwrap_or_default())
+            format!(
+                "gyanús ISBN: {:?}",
+                cleaned.isbn.clone().unwrap_or_default()
+            )
         }
         ProblemKind::MissingTitle => "hiányzó cím".to_string(),
         _ => String::new(),
@@ -809,7 +824,13 @@ pub async fn analyze(
         ..options
     };
     let mut prepared = prepare(pool, records, options).await?;
-    classify_duplicates(pool, &prepared.books, options.strategy, &mut prepared.report).await?;
+    classify_duplicates(
+        pool,
+        &prepared.books,
+        options.strategy,
+        &mut prepared.report,
+    )
+    .await?;
     Ok(prepared.report)
 }
 
@@ -1126,8 +1147,14 @@ mod tests {
         );
         assert_eq!(clean_isbn("ISBN: 0041-6061"), Some("0041-6061".to_string()));
         // A vezető kötőjel a valós forrás zajának számít.
-        assert_eq!(clean_isbn("ISBN  -5-308-00287-8"), Some("5-308-00287-8".to_string()));
-        assert_eq!(clean_isbn("       -966-00-116-9"), Some("966-00-116-9".to_string()));
+        assert_eq!(
+            clean_isbn("ISBN  -5-308-00287-8"),
+            Some("5-308-00287-8".to_string())
+        );
+        assert_eq!(
+            clean_isbn("       -966-00-116-9"),
+            Some("966-00-116-9".to_string())
+        );
         assert_eq!(clean_isbn("-"), None);
         assert_eq!(clean_isbn(""), None);
         assert_eq!(clean_isbn("ISBN"), None);

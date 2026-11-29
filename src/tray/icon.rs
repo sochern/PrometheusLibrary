@@ -89,7 +89,12 @@ fn fill_rounded_rect(px: &mut Rgba, rect: [f32; 4], radius: f32, color: [u8; 3])
 
 /// Konvex négyszög kitöltése vízszintes pásztázással.
 fn fill_quad(px: &mut Rgba, quad: [(f32, f32); 4], color: [u8; 3]) {
-    let min_y = quad.iter().map(|p| p.1).fold(f32::MAX, f32::min).floor().max(0.0) as u32;
+    let min_y = quad
+        .iter()
+        .map(|p| p.1)
+        .fold(f32::MAX, f32::min)
+        .floor()
+        .max(0.0) as u32;
     let max_y = quad
         .iter()
         .map(|p| p.1)
@@ -202,7 +207,7 @@ pub fn to_ico(size: u32) -> Vec<u8> {
     let height = image.height;
     let xor_len = (width * height * 4) as usize;
     // Az AND maszk sorai 4 bájtra igazítva, 1 bit/pixel.
-    let mask_row = ((width + 31) / 32) * 4;
+    let mask_row = width.div_ceil(32) * 4;
     let mask_len = (mask_row * height) as usize;
 
     let mut out = Vec::with_capacity(22 + 40 + xor_len + mask_len);
