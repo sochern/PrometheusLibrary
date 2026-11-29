@@ -145,8 +145,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return run_with_tray(router, listener, url, language).await;
     }
 
+    // Windowson kívül nincs tálcaikon, ezért a `--no-tray` kapcsoló és a
+    // beállításokból olvasott nyelv itt nem használatos.
     #[cfg(not(windows))]
-    let _ = language;
+    {
+        let _ = use_tray;
+        let _ = language;
+    }
 
     axum::serve(listener, router)
         .with_graceful_shutdown(shutdown_signal())
