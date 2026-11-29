@@ -81,6 +81,15 @@ Indítás után az alkalmazás megjelenik a rendszerterületen (az óra mellett)
 A **Kilépés** menüpont teljesen leállítja a szervert és bezárja a programot.
 Ha a tálca nem elérhető, használja a `--no-tray` kapcsolót, és a `Ctrl+C`-vel lépjen ki.
 
+### Konzolablak (Windows)
+
+A kiadási `prometheus-library.exe` **ablakos (GUI) alrendszerű**, ezért dupla
+kattintásra **nem nyílik konzolablak** – az alkalmazás csendben elindul, és
+megnyitja a böngészőt. A parancssori üzemmód továbbra is elérhető: ha az
+`exe`-t **terminálból** indítja (pl. `prometheus-library.exe --help`), a
+kimenet a terminálban jelenik meg, és az átirányítás (`> fájl`, csővezeték) is
+működik. Fejlesztéskor (`cargo run`) a konzol megmarad a naplókhoz.
+
 ### Tesztek
 
 ```bash
@@ -162,6 +171,15 @@ cargo run --release -- --drop-db --import sample_data/dbo.booksukr.csv
 
 Пункт **Вихід** повністю зупиняє сервер і закриває програму.
 Якщо лоток недоступний, використовуйте `--no-tray` і завершуйте через `Ctrl+C`.
+
+### Консольне вікно (Windows)
+
+Релізний `prometheus-library.exe` зібрано як **GUI-застосунок**, тому подвійний
+клік **не відкриває консольного вікна** – програма тихо запускається й
+відкриває браузер. Режим командного рядка залишається доступним: якщо
+запустити `exe` **з термінала** (напр. `prometheus-library.exe --help`),
+вивід з'явиться в терміналі, і перенаправлення (`> файл`, конвеєр) також
+працює. Під час розробки (`cargo run`) консоль зберігається для логів.
 
 ### Тести
 
@@ -248,6 +266,15 @@ After launch the app appears in the notification area (next to the clock):
 
 **Quit** stops the server completely and closes the program.
 If the tray is unavailable, use `--no-tray` and exit with `Ctrl+C`.
+
+### Console window (Windows)
+
+The release `prometheus-library.exe` is built as a **GUI application**, so
+double-clicking it **does not open a console window** – the app starts silently
+and opens the browser. Command-line mode is still available: if you launch the
+`exe` **from a terminal** (e.g. `prometheus-library.exe --help`), the output
+appears in the terminal, and redirection (`> file`, pipes) works too. During
+development (`cargo run`) the console is kept for logs.
 
 ### Tests
 

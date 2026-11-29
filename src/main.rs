@@ -6,14 +6,30 @@
 //!
 //! CLI: `--db` / `--import` / `--dry-run` / `--drop-db` / `--port` / `--no-open` / `--no-tray` / `--version`.
 
+// Kiadási (release) buildben Windows GUI alrendszer: dupla kattintásra ne
+// nyíljon konzolablak. Fejlesztéskor (debug) marad a konzol a naplókhoz.
+// Terminálból indítva a program a szülő konzoljához csatlakozik (lásd
+// `setup_console`), így a kimenet ott is látható.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use prometheus_library::{app, db, AppState};
 use tracing_subscriber::EnvFilter;
 
+fn main() {
+    #[cfg(windows)]
+    setup_console();
+
+    if let Err(error) = run() {
+        report_fatal_error(error.as_ref());
+        std::process::exit(1);
+    }
+}
+
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+async fn run() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,sqlx=warn")),
@@ -159,6 +175,93 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     tracing::info!("a szerver leállt");
     Ok(())
+}
+
+/// Windows: a kiadási build GUI alrendszerű, ezért dupla kattintásra nem
+/// nyílik konzol. Terminálból indítva viszont a szabványos streameket a
+/// szülőtől örököljük, így a kimenet ott automatikusan megjelenik.
+///
+/// Fontos: ilyenkor **nem** hívjuk az `AttachConsole`-t, mert az felülírná a
+/// hívó által beállított átirányítást (fájlba, csőbe). Csak akkor csatlakozunk
+/// a szülő konzoljához, ha egyáltalán nincs érvényes kimeneti streamünk.
+#[cfg(windows)]
+fn setup_console() {
+    use windows_sys::Win32::System::Console::{
+        AttachConsole, ATTACH_PARENT_PROCESS, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+    };
+
+    // Van már érvényes kimenet (terminálból indítva vagy átirányítva) – kész.
+    if std_stream_valid(STD_OUTPUT_HANDLE) || std_stream_valid(STD_ERROR_HANDLE) {
+        return;
+    }
+    // Nincs konzolunk (dupla kattintás) – marad a csendes, GUI-s indulás.
+    if unsafe { AttachConsole(ATTACH_PARENT_PROCESS) } == 0 {
+        return;
+    }
+
+    bind_console_stream(STD_OUTPUT_HANDLE, "CONOUT$", true);
+    bind_console_stream(STD_ERROR_HANDLE, "CONOUT$", true);
+    bind_console_stream(STD_INPUT_HANDLE, "CONIN$", false);
+}
+
+/// Igaz, ha a megadott szabványos streamhez érvényes fogantyú tartozik.
+#[cfg(windows)]
+fn std_stream_valid(which: u32) -> bool {
+    use windows_sys::Win32::System::Console::GetStdHandle;
+    let handle = unsafe { GetStdHandle(which) } as isize;
+    // 0 = nincs, -1 = INVALID_HANDLE_VALUE.
+    handle != 0 && handle != -1
+}
+
+/// Egy szabványos stream rákötése a konzolra, de csak ha még nincs érvényes
+/// (átirányított) fogantyúja.
+#[cfg(windows)]
+fn bind_console_stream(which: u32, device: &str, write: bool) {
+    use std::fs::OpenOptions;
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::Console::SetStdHandle;
+
+    if std_stream_valid(which) {
+        return;
+    }
+
+    let opened = if write {
+        OpenOptions::new().write(true).open(device)
+    } else {
+        OpenOptions::new().read(true).open(device)
+    };
+    if let Ok(handle) = opened {
+        let raw = handle.as_raw_handle();
+        unsafe {
+            let _ = SetStdHandle(which, raw as _);
+        }
+        // A fogantyút a folyamat élettartamára megtartjuk.
+        std::mem::forget(handle);
+    }
+}
+
+/// Végzetes hiba jelzése. GUI alrendszerű (konzol nélküli) futásnál egy
+/// üzenetablakban, egyébként a szabványos hibacsatornán.
+fn report_fatal_error(error: &dyn std::error::Error) {
+    #[cfg(all(windows, not(debug_assertions)))]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+
+        let text: Vec<u16> = format!("{error}\0").encode_utf16().collect();
+        let title: Vec<u16> = "Prometheus Library – hiba\0".encode_utf16().collect();
+        unsafe {
+            MessageBoxW(
+                std::ptr::null_mut(),
+                text.as_ptr(),
+                title.as_ptr(),
+                MB_OK | MB_ICONERROR,
+            );
+        }
+    }
+    #[cfg(not(all(windows, not(debug_assertions))))]
+    {
+        eprintln!("hiba: {error}");
+    }
 }
 
 /// Windows: a natív tálcaikon üzenethurkát a fő szál futtatja, a szerver
