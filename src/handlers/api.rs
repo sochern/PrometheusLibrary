@@ -16,7 +16,6 @@ use crate::models::{
     BookFilter, BookLabel, BookPatch, BookStatus, LoanDecision, NewBook, NewLoan, NewMember, Page,
     SettingKey, Settings, SortDir,
 };
-use crate::services::export;
 use crate::AppState;
 
 // ---------------------------------------------------------------------------
@@ -79,7 +78,6 @@ pub async fn next_location(
     State(state): State<AppState>,
     Path(prefix): Path<String>,
 ) -> AppResult<Json<serde_json::Value>> {
-    ensure_category(&state.pool, &prefix).await?;
     let suggested = db::books::next_free_location(&state.pool, &prefix).await?;
     Ok(Json(serde_json::json!({
         "prefix": prefix,
@@ -201,22 +199,9 @@ pub async fn update_book(
     if let Some(prefix) = payload.category_prefix.clone() {
         ensure_category(&state.pool, &prefix).await?;
     }
-    let patch = BookPatch {
-        legacy_id: payload.legacy_id,
-        title: Some(payload.title),
-        author: Some(payload.author.unwrap_or_default()),
-        publisher: Some(payload.publisher.unwrap_or_default()),
-        publish_year: payload.publish_year,
-        publish_date_raw: Some(payload.publish_date_raw.unwrap_or_default()),
-        page_count: payload.page_count,
-        illustrator: Some(payload.illustrator.unwrap_or_default()),
-        isbn: Some(payload.isbn.unwrap_or_default()),
-        note: Some(payload.note.unwrap_or_default()),
-        location_code: Some(payload.location_code.unwrap_or_default()),
-        category_prefix: payload.category_prefix,
-        status: payload.status,
-    };
-    db::books::update(&state.pool, id, &patch).await?;
+    // PUT = teljes csere: a megadott (akár üres) értékek kerülnek mentésre,
+    // így a szám- és kategóriamezők is törölhetők.
+    db::books::replace(&state.pool, id, &payload).await?;
     Ok(Json(
         serde_json::json!({ "book": db::books::get(&state.pool, id).await? }),
     ))
@@ -457,7 +442,16 @@ pub async fn list_loans(
     State(state): State<AppState>,
     Query(query): Query<LoanListQuery>,
 ) -> AppResult<Json<serde_json::Value>> {
-    let today = chrono::Utc::now().naive_utc().date();
+    let today = db::today_local();
+    if let Some(book_id) = query.book_id {
+        let loans = db::loans::list_for_book(&state.pool, book_id).await?;
+        return Ok(Json(serde_json::json!({
+            "active": loans.iter().filter(|l| l.returned_at.is_none()).collect::<Vec<_>>(),
+            "overdue": Vec::<crate::models::LoanDetail>::new(),
+            "returned": loans.iter().filter(|l| l.returned_at.is_some()).collect::<Vec<_>>(),
+            "today": today.to_string(),
+        })));
+    }
     let (active, overdue, returned) = match query.state.as_deref() {
         Some("active") => (
             db::loans::list_active(&state.pool, query.member_id).await?,
@@ -492,7 +486,7 @@ pub async fn list_loans(
 pub async fn list_overdue_loans(
     State(state): State<AppState>,
 ) -> AppResult<Json<serde_json::Value>> {
-    let today = chrono::Utc::now().naive_utc().date();
+    let today = db::today_local();
     let overdue = db::loans::list_overdue(&state.pool).await?;
     Ok(Json(serde_json::json!({
         "overdue": overdue,
@@ -581,7 +575,7 @@ pub async fn check_lendable(
 
 pub async fn dashboard(State(state): State<AppState>) -> AppResult<Json<serde_json::Value>> {
     let settings = db::settings::load(&state.pool).await?;
-    let stats = db::reports::dashboard_stats(&state.pool).await?;
+    let stats = db::reports::dashboard_stats(&state.pool, settings.due_soon_days).await?;
     let breakdown = db::reports::category_breakdown(&state.pool).await?;
     let overdue = db::reports::overdue_warnings(&state.pool, 50).await?;
     let due_soon = db::reports::due_soon_warnings(&state.pool, settings.due_soon_days, 50).await?;
@@ -636,7 +630,7 @@ pub async fn inventory(
     .await?;
     Ok(Json(serde_json::json!({
         "items": items,
-        "generated_at": chrono::Utc::now().to_rfc3339(),
+        "generated_at": db::now_local().format("%Y-%m-%dT%H:%M:%S").to_string(),
     })))
 }
 
@@ -709,20 +703,36 @@ fn validate_positive(value: i64, min: i64, max: i64, field: &'static str) -> App
     }
 }
 
+/// Teljes adatbázis-mentés: konzisztens SQLite-fájl (`VACUUM INTO`), amely a
+/// könyveken kívül az olvasókat, kölcsönzéseket és beállításokat is tartalmazza.
+/// (Korábban csak a könyvek CSV-jét adta vissza, ami nem teljes mentés.)
 pub async fn download_backup(State(state): State<AppState>) -> AppResult<Response> {
-    let rows = db::books::all_filtered(&state.pool, &BookFilter::default()).await?;
-    let bytes = export::export_books(&rows, Language::Hu);
-    let filename = format!(
-        "prometheus-backup-{}.csv",
-        chrono::Utc::now().format("%Y%m%d-%H%M%S")
-    );
+    let stamp = db::now_local().format("%Y%m%d-%H%M%S").to_string();
+    let tmp_path = std::env::temp_dir().join(format!(
+        "prometheus-backup-{}-{}.sqlite",
+        std::process::id(),
+        stamp
+    ));
+    let _ = std::fs::remove_file(&tmp_path);
+
+    // A `VACUUM INTO` célfájlját SQL-literálként adjuk át, ezért az idézőjeleket
+    // duplázzuk (a temp-útvonal nem felhasználói bemenet, de így is biztonságos).
+    let target = tmp_path.to_string_lossy().replace('\'', "''");
+    sqlx::query(&format!("VACUUM INTO '{target}'"))
+        .execute(&state.pool)
+        .await?;
+
+    let bytes = tokio::fs::read(&tmp_path).await;
+    let _ = tokio::fs::remove_file(&tmp_path).await;
+    let bytes = bytes?;
+
     Ok((
         StatusCode::OK,
         [
-            (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
+            (header::CONTENT_TYPE, "application/vnd.sqlite3".to_string()),
             (
                 header::CONTENT_DISPOSITION,
-                format!("attachment; filename=\"{filename}\""),
+                format!("attachment; filename=\"prometheus-backup-{stamp}.sqlite\""),
             ),
         ],
         bytes,

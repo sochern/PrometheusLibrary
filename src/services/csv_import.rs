@@ -1054,7 +1054,13 @@ async fn overwrite(
         "UPDATE books SET legacy_id = ?2, title = ?3, author = ?4, publisher = ?5,
                 publish_year = ?6, publish_date_raw = ?7, page_count = ?8, illustrator = ?9,
                 isbn = ?10, note = ?11, location_code = ?12, category_prefix = ?13,
-                status = ?14, updated_at = datetime('now')
+                status = CASE
+                    WHEN EXISTS (SELECT 1 FROM loans l
+                                 WHERE l.book_id = ?1 AND l.returned_at IS NULL)
+                        THEN 'borrowed'
+                    ELSE ?14
+                END,
+                updated_at = datetime('now')
          WHERE id = ?1",
     )
     .bind(id)

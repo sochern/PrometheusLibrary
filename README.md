@@ -462,11 +462,16 @@ PrometheusLibrary/
 │       ├── ci.yml                   # fmt + clippy + teszt (Windows és Linux)
 │       └── release.yml              # v* tag -> Windows ZIP + SHA256 + Release
 ├── migrations/
-│   └── 20240101000000_init.sql      # séma + FTS5 + 22 kategória (3 nyelven)
+│   ├── 20240101000000_init.sql      # séma + FTS5 + 22 kategória (3 nyelven)
+│   └── 20240102000000_members_fts_and_loan_guard.sql  # olvasókeresés (FTS5), egy aktív kölcsönzés/példány
 ├── static/                          # beágyazott webes felület (rust-embed)
-│   ├── index.html                   # egyoldalas felület, adat-i18n attribútumokkal
-│   ├── app.css                      # reszponzív stílus + nyomtatási nézet
-│   └── app.js                       # SPA: hu/uk/en nyelvváltó, localStorage
+│   ├── index.html                   # oldalváz: oldalsáv, felső sáv, párbeszédpanelek
+│   ├── app.css                      # világos/sötét téma, reszponzív, nyomtatási nézet
+│   ├── core.js                      # közös mag: fordítás, API, ikonok, párbeszédek
+│   ├── labels.js                    # Code 128 vonalkód + címkenyomtatás
+│   ├── views.js                     # irányítópult, katalógus, könyvpanel/-űrlap
+│   ├── views2.js                    # kölcsönzés, olvasók, riportok, import, beállítások
+│   └── boot.js                      # indulás, hash-útválasztás, billentyűparancsok
 ├── sample_data/
 │   └── dbo.booksukr.csv             # valós, zajos forrás (4243 sor)
 └── src/
@@ -554,3 +559,15 @@ both compatible with MIT. The full dependency tree (317 crates) was audited;
 the only non-permissive crate is the transitive `option-ext` (`MPL-2.0`),
 which is consumed **unmodified** as a binary dependency from crates.io, so it
 imposes no source-disclosure obligation on this project's own code.
+## Változásnapló (felülvizsgálat)
+
+**Hibajavítások:** Unicode-barát olvasókeresés (cirill/ékezetes nevek), számszerű polckód-tartomány és
+természetes rendezés, törölhető szám-/kategóriamezők szerkesztéskor, a „hamarosan lejár” a beállított
+napot használja, helyi idő szerinti dátumok, valódi SQLite-mentés (`/api/backup`), 2 MiB feletti CSV
+feltöltés, CSV-injekció elleni védelem az exportban, Host/Origin-ellenőrzés (CSRF/DNS-rebinding),
+kölcsönzési előzménnyel rendelkező könyv nem törölhető, egy példány csak egyszer lehet kikölcsönözve
+(adatbázis-szinten is), importnál az aktív kölcsönzés státusza nem íródik felül.
+
+**Új felület:** oldalsáv-navigáció, világos/sötét/automatikus téma, élő keresés, rendezhető oszlopok,
+részletező oldalpanel, valódi vonalkódos címkenyomtatás, húzással működő import, gyors visszavétel,
+hash-alapú útválasztás (visszagomb), `/` gyorskeresés, mobilbarát elrendezés.

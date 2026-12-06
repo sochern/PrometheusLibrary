@@ -6,7 +6,7 @@ use crate::error::AppResult;
 use crate::models::{CategoryBreakdown, DashboardStats, DueWarning, TopBook, TopMember};
 
 /// Irányítópult összesítők egyetlen lekérdezéssel.
-pub async fn dashboard_stats(pool: &SqlitePool) -> AppResult<DashboardStats> {
+pub async fn dashboard_stats(pool: &SqlitePool, due_soon_days: i64) -> AppResult<DashboardStats> {
     let stats = sqlx::query_as::<_, DashboardStats>(
         "SELECT
             (SELECT COUNT(*) FROM books)                                        AS total_books,
@@ -17,14 +17,15 @@ pub async fn dashboard_stats(pool: &SqlitePool) -> AppResult<DashboardStats> {
             (SELECT COUNT(*) FROM books WHERE status = 'archived')              AS archived_books,
             (SELECT COUNT(*) FROM loans WHERE returned_at IS NULL)              AS active_loans,
             (SELECT COUNT(*) FROM loans WHERE returned_at IS NULL
-                AND date(due_date) < date('now'))                               AS overdue_loans,
+                AND date(due_date) < date('now', 'localtime'))                               AS overdue_loans,
             (SELECT COUNT(*) FROM loans WHERE returned_at IS NULL
-                AND date(due_date) >= date('now')
-                AND date(due_date) <= date('now', '+3 day'))                    AS due_soon_loans,
+                AND date(due_date) >= date('now', 'localtime')
+                AND date(due_date) <= date('now', 'localtime', '+' || ?1 || ' day'))  AS due_soon_loans,
             (SELECT COUNT(*) FROM members)                                      AS total_members,
             (SELECT COUNT(*) FROM members WHERE is_active = 1)                  AS active_members,
             (SELECT COUNT(*) FROM categories)                                   AS total_categories",
     )
+    .bind(due_soon_days.clamp(1, 60))
     .fetch_one(pool)
     .await?;
     Ok(stats)
@@ -54,11 +55,11 @@ pub async fn overdue_warnings(pool: &SqlitePool, limit: i64) -> AppResult<Vec<Du
         "SELECT l.id AS loan_id, b.id AS book_id, b.title, b.location_code,
                 m.id AS member_id, m.full_name AS member_name, m.card_number,
                 l.due_date,
-                CAST(julianday(date(l.due_date)) - julianday(date('now')) AS INTEGER) AS days_left
+                CAST(julianday(date(l.due_date)) - julianday(date('now', 'localtime')) AS INTEGER) AS days_left
          FROM loans l
          JOIN books b ON b.id = l.book_id
          JOIN members m ON m.id = l.member_id
-         WHERE l.returned_at IS NULL AND date(l.due_date) < date('now')
+         WHERE l.returned_at IS NULL AND date(l.due_date) < date('now', 'localtime')
          ORDER BY l.due_date
          LIMIT ?1",
     )
@@ -78,13 +79,13 @@ pub async fn due_soon_warnings(
         "SELECT l.id AS loan_id, b.id AS book_id, b.title, b.location_code,
                 m.id AS member_id, m.full_name AS member_name, m.card_number,
                 l.due_date,
-                CAST(julianday(date(l.due_date)) - julianday(date('now')) AS INTEGER) AS days_left
+                CAST(julianday(date(l.due_date)) - julianday(date('now', 'localtime')) AS INTEGER) AS days_left
          FROM loans l
          JOIN books b ON b.id = l.book_id
          JOIN members m ON m.id = l.member_id
          WHERE l.returned_at IS NULL
-           AND date(l.due_date) >= date('now')
-           AND date(l.due_date) <= date('now', '+' || ?1 || ' day')
+           AND date(l.due_date) >= date('now', 'localtime')
+           AND date(l.due_date) <= date('now', 'localtime', '+' || ?1 || ' day')
          ORDER BY l.due_date
          LIMIT ?2",
     )

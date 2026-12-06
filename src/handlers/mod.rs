@@ -4,13 +4,15 @@ pub mod api;
 pub mod importer;
 pub mod ui;
 
-use axum::extract::{FromRequestParts, Query};
+use axum::extract::{DefaultBodyLimit, FromRequestParts, Query, Request};
 use axum::http::request::Parts;
+use axum::http::{header, StatusCode};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::Router;
 use serde::Deserialize;
 use tower_http::compression::CompressionLayer;
-use tower_http::cors::CorsLayer;
 use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::trace::TraceLayer;
 
@@ -121,14 +123,76 @@ pub fn router(state: AppState) -> Router {
         .merge(ui::routes())
         .fallback(ui::spa_fallback)
         .layer(CompressionLayer::new())
+        // Az axum alapból 2 MiB-ban korlátozza a multipart feltöltést; a
+        // `RequestBodyLimitLayer` ezt nem emeli meg, ezért kell a `DefaultBodyLimit` is.
+        .layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES))
         .layer(RequestBodyLimitLayer::new(MAX_UPLOAD_BYTES))
-        .layer(CorsLayer::permissive())
         .layer(TraceLayer::new_for_http())
+        // A legkülső réteg: idegen weboldalak (CSRF) és DNS-rebinding ellen.
+        .layer(middleware::from_fn(local_only_guard))
         .with_state(state)
+}
+
+/// Csak helyi, azonos eredetű kéréseket enged át.
+///
+/// A program a 127.0.0.1-en hallgat, de a böngészőben megnyitott bármely
+/// idegen weboldal küldhet kérést a `http://127.0.0.1:3000/api/...` címre
+/// (például könyv- vagy olvasótörlést). A korábbi, mindent engedő CORS-szabály
+/// ezt még meg is könnyítette. Itt:
+/// * a `Host` fejléc csak loopback név lehet (DNS-rebinding ellen), és
+/// * ha van `Origin` fejléc, annak meg kell egyeznie a `Host`-tal.
+async fn local_only_guard(request: Request, next: Next) -> Response {
+    let headers = request.headers();
+    let host = headers
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+
+    if !host.is_empty() && !is_loopback_host(host) {
+        return (StatusCode::FORBIDDEN, "csak helyi hozzáférés engedélyezett").into_response();
+    }
+
+    if let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) {
+        let origin_host = origin.split("://").nth(1).unwrap_or(origin);
+        if !host.is_empty() && !origin_host.eq_ignore_ascii_case(host) {
+            return (StatusCode::FORBIDDEN, "idegen eredetű kérés").into_response();
+        }
+    }
+
+    next.run(request).await
+}
+
+/// `localhost`, `127.0.0.1` vagy `[::1]` (tetszőleges porttal).
+fn is_loopback_host(host: &str) -> bool {
+    let name = if let Some(rest) = host.strip_prefix('[') {
+        rest.split(']').next().unwrap_or("")
+    } else {
+        host.split(':').next().unwrap_or("")
+    };
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "localhost" | "127.0.0.1" | "::1"
+    )
 }
 
 /// Segéd: olvasó létezésének ellenőrzése.
 pub async fn ensure_category(pool: &sqlx::SqlitePool, prefix: &str) -> AppResult<()> {
     db::categories::ensure(pool, prefix).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn loopback_hosts_are_recognised() {
+        assert!(is_loopback_host("127.0.0.1:3000"));
+        assert!(is_loopback_host("localhost:3000"));
+        assert!(is_loopback_host("LOCALHOST"));
+        assert!(is_loopback_host("[::1]:8080"));
+        assert!(!is_loopback_host("evil.example:3000"));
+        assert!(!is_loopback_host("127.0.0.1.evil.example"));
+        assert!(!is_loopback_host("192.168.1.10:3000"));
+    }
 }

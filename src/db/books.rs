@@ -41,12 +41,9 @@ pub fn fts_query(input: &str) -> Option<String> {
 pub async fn list(pool: &SqlitePool, filter: &BookFilter) -> AppResult<Page<BookListItem>> {
     let fts = filter.q.as_deref().and_then(fts_query);
 
-    let mut count_qb: QueryBuilder<Sqlite> = QueryBuilder::new(
-        "SELECT COUNT(*) FROM books b LEFT JOIN categories c ON c.prefix = b.category_prefix ",
-    );
-    if fts.is_some() {
-        count_qb.push(" JOIN books_fts f ON f.rowid = b.id ");
-    }
+    // Az FTS-szűrést a `push_filters` végzi (`id IN (SELECT rowid ...)`), külön
+    // JOIN nem kell hozzá.
+    let mut count_qb: QueryBuilder<Sqlite> = QueryBuilder::new("SELECT COUNT(*) FROM books b ");
     push_filters(&mut count_qb, filter, fts.as_deref());
 
     let total: i64 = count_qb.build_query_scalar().fetch_one(pool).await?;
@@ -54,9 +51,6 @@ pub async fn list(pool: &SqlitePool, filter: &BookFilter) -> AppResult<Page<Book
     let mut qb: QueryBuilder<Sqlite> = QueryBuilder::new("SELECT ");
     qb.push(LIST_COLUMNS);
     qb.push(" FROM books b LEFT JOIN categories c ON c.prefix = b.category_prefix ");
-    if fts.is_some() {
-        qb.push(" JOIN books_fts f ON f.rowid = b.id ");
-    }
     push_filters(&mut qb, filter, fts.as_deref());
 
     qb.push(" ORDER BY ");
@@ -91,22 +85,97 @@ fn push_filters(qb: &mut QueryBuilder<Sqlite>, filter: &BookFilter, fts: Option<
     if let Some(to) = filter.year_to {
         qb.push(" AND b.publish_year <= ").push_bind(to);
     }
-    if let Some(from) = filter
-        .location_from
-        .as_deref()
-        .filter(|s| !s.trim().is_empty())
-    {
-        qb.push(" AND b.location_code >= ")
-            .push_bind(from.trim().to_string());
+    push_location_range(
+        qb,
+        "b.location_code",
+        filter.location_from.as_deref(),
+        filter.location_to.as_deref(),
+    );
+}
+
+/// Egy jelzet előtagra és sorszámra bontva (`"Лі 147"` → `("Лі", 147)`).
+pub fn parse_location(code: &str) -> Option<(String, i64)> {
+    let code = code.trim();
+    let prefix_part = code.trim_end_matches(|c: char| c.is_ascii_digit());
+    let digits = &code[prefix_part.len()..];
+    if digits.is_empty() {
+        return None;
     }
-    if let Some(to) = filter
-        .location_to
-        .as_deref()
-        .filter(|s| !s.trim().is_empty())
-    {
-        qb.push(" AND b.location_code <= ")
-            .push_bind(to.trim().to_string());
+    let number = digits.parse::<i64>().ok()?;
+    Some((prefix_part.trim().to_string(), number))
+}
+
+/// SQL-kifejezés: a jelzet számmá alakított, záró számjegyes része.
+fn location_number_sql(column: &str) -> String {
+    format!("CAST(substr({column}, length(rtrim({column}, '0123456789')) + 1) AS INTEGER)")
+}
+
+/// SQL-kifejezés: a jelzet szöveges előtagja (a záró számjegyek nélkül).
+fn location_prefix_sql(column: &str) -> String {
+    format!("trim(rtrim({column}, '0123456789'))")
+}
+
+/// Jelzet-tartomány szűrése. Ha mindkét végpont azonos előtagú, számszerű
+/// jelzet (`Лі 50` – `Лі 120`), a sorszám alapján szűr; a szöveges összehasonlítás
+/// ugyanis hibás volna (`"Лі 120" < "Лі 50"`). Egyéb esetben szövegesen szűr.
+fn push_location_range(
+    qb: &mut QueryBuilder<Sqlite>,
+    column: &str,
+    from: Option<&str>,
+    to: Option<&str>,
+) {
+    let from = from.map(str::trim).filter(|s| !s.is_empty());
+    let to = to.map(str::trim).filter(|s| !s.is_empty());
+
+    let from_loc = from.and_then(parse_location);
+    let to_loc = to.and_then(parse_location);
+
+    let same_prefix = match (&from_loc, &to_loc) {
+        (Some((a, _)), Some((b, _))) => a == b,
+        _ => true,
+    };
+
+    let numeric_prefix = from_loc
+        .as_ref()
+        .or(to_loc.as_ref())
+        .map(|(prefix, _)| prefix.clone());
+
+    if let (true, Some(prefix)) = (same_prefix, numeric_prefix) {
+        if (from.is_some() && from_loc.is_none()) || (to.is_some() && to_loc.is_none()) {
+            // Az egyik végpont nem számszerű – szöveges összehasonlítás.
+        } else {
+            qb.push(format!(" AND {} = ", location_prefix_sql(column)))
+                .push_bind(prefix);
+            if let Some((_, n)) = from_loc {
+                qb.push(format!(" AND {} >= ", location_number_sql(column)))
+                    .push_bind(n);
+            }
+            if let Some((_, n)) = to_loc {
+                qb.push(format!(" AND {} <= ", location_number_sql(column)))
+                    .push_bind(n);
+            }
+            return;
+        }
     }
+
+    if let Some(from) = from {
+        qb.push(format!(" AND {column} >= "))
+            .push_bind(from.to_string());
+    }
+    if let Some(to) = to {
+        qb.push(format!(" AND {column} <= "))
+            .push_bind(to.to_string());
+    }
+}
+
+/// „Természetes” rendezés a jelzetre: előbb az előtag, aztán a sorszám számként
+/// (`Лі 99` megelőzi a `Лі 100`-at).
+pub fn location_order_sql(column: &str, dir: &str) -> String {
+    format!(
+        "{prefix} COLLATE NOCASE {dir}, {number} {dir}, {column} {dir}",
+        prefix = location_prefix_sql(column),
+        number = location_number_sql(column),
+    )
 }
 
 /// Egy könyv azonosító alapján.
@@ -223,6 +292,40 @@ pub async fn update(pool: &SqlitePool, id: i64, patch: &BookPatch) -> AppResult<
     Ok(())
 }
 
+/// Teljes cseréje a szerkeszthető mezőknek (`PUT` szemantika).
+///
+/// A `update` (PATCH) a hiányzó mezőket megtartja, ezért egy már kitöltött
+/// szám- vagy kategóriamezőt nem lehetett vele törölni. Itt a megadott érték
+/// (akár `NULL`) kerül az adatbázisba; csak az állapot marad meg, ha nincs megadva.
+pub async fn replace(pool: &SqlitePool, id: i64, new: &NewBook) -> AppResult<()> {
+    let existing = get(pool, id).await?;
+
+    sqlx::query(
+        "UPDATE books SET legacy_id = ?2, title = ?3, author = ?4, publisher = ?5,
+                publish_year = ?6, publish_date_raw = ?7, page_count = ?8, illustrator = ?9,
+                isbn = ?10, note = ?11, location_code = ?12, category_prefix = ?13, status = ?14,
+                updated_at = datetime('now')
+         WHERE id = ?1",
+    )
+    .bind(id)
+    .bind(new.legacy_id)
+    .bind(new.title.trim())
+    .bind(normalize_opt(&new.author))
+    .bind(normalize_opt(&new.publisher))
+    .bind(new.publish_year)
+    .bind(normalize_opt(&new.publish_date_raw))
+    .bind(new.page_count)
+    .bind(normalize_opt(&new.illustrator))
+    .bind(normalize_opt(&new.isbn))
+    .bind(normalize_opt(&new.note))
+    .bind(normalize_opt(&new.location_code))
+    .bind(normalize_opt(&new.category_prefix))
+    .bind(new.status.unwrap_or(existing.status).as_str())
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 /// Státusz beállítása (selejtezés, sérült, elveszett, stb.).
 pub async fn set_status(pool: &SqlitePool, id: i64, status: BookStatus) -> AppResult<()> {
     let affected =
@@ -245,6 +348,16 @@ pub async fn delete(pool: &SqlitePool, id: i64) -> AppResult<()> {
     // kaszkádolva eltűnne, és a könyv elvesznék nyilvántartás nélkül.
     if super::loans::active_for_book(pool, id).await?.is_some() {
         return Err(AppError::conflict("err_book_has_active_loans"));
+    }
+
+    // A kölcsönzési előzmény sem veszhet el csendben (a séma kaszkádolna):
+    // kölcsönzött múltú példányt selejtezni (archívum) kell, nem törölni.
+    let (history,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM loans WHERE book_id = ?1")
+        .bind(id)
+        .fetch_one(pool)
+        .await?;
+    if history > 0 {
+        return Err(AppError::conflict("err_book_has_history"));
     }
 
     let affected = sqlx::query("DELETE FROM books WHERE id = ?1")
@@ -344,15 +457,10 @@ pub async fn inventory(
         qb.push(" AND category_prefix = ")
             .push_bind(c.trim().to_string());
     }
-    if let Some(f) = from.filter(|s| !s.trim().is_empty()) {
-        qb.push(" AND location_code >= ")
-            .push_bind(f.trim().to_string());
-    }
-    if let Some(t) = to.filter(|s| !s.trim().is_empty()) {
-        qb.push(" AND location_code <= ")
-            .push_bind(t.trim().to_string());
-    }
-    qb.push(" ORDER BY location_code ");
+    push_location_range(&mut qb, "location_code", from, to);
+    qb.push(" ORDER BY ");
+    qb.push(location_order_sql("location_code", "ASC"));
+    qb.push(", id ");
 
     let rows = qb.build_query_as::<Book>().fetch_all(pool).await?;
     Ok(rows)
@@ -371,7 +479,9 @@ pub async fn all_filtered(pool: &SqlitePool, filter: &BookFilter) -> AppResult<V
         filter,
         filter.q.as_deref().and_then(fts_query).as_deref(),
     );
-    qb.push(" ORDER BY b.location_code ");
+    qb.push(" ORDER BY ");
+    qb.push(location_order_sql("b.location_code", "ASC"));
+    qb.push(", b.id ");
     let rows = qb.build_query_as::<Book>().fetch_all(pool).await?;
     Ok(rows)
 }

@@ -1,9 +1,8 @@
 //! Kölcsönzések adatelérése és a kölcsönzési folyamat tranzakciói.
 
-use chrono::Utc;
 use sqlx::{QueryBuilder, Sqlite, SqlitePool};
 
-use super::{books, members, settings};
+use super::{books, members, now_local, settings, today_local};
 use crate::error::{AppError, AppResult};
 use crate::models::{BookStatus, LoanDecision, LoanDetail, LoanPolicy, LoanStatus, NewLoan};
 
@@ -21,7 +20,9 @@ const DETAIL_FROM: &str = " FROM loans l
 /// Új kölcsönzés kiadása – teljes tranzakcióban, a kölcsönzési szabályokkal.
 pub async fn issue(pool: &SqlitePool, new: &NewLoan) -> AppResult<i64> {
     let policy = settings::load(pool).await?.loan_policy();
-    let mut tx = pool.begin().await?;
+    // `BEGIN IMMEDIATE`: az ellenőrzés és a beszúrás között más kapcsolat ne
+    // tudjon ugyanarra a példányra kölcsönzést rögzíteni.
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
 
     let (member_active, member_name): (i64, String) =
         sqlx::query_as("SELECT is_active, full_name FROM members WHERE id = ?1")
@@ -69,7 +70,7 @@ pub async fn issue(pool: &SqlitePool, new: &NewLoan) -> AppResult<i64> {
         return Err(AppError::bad_request(key).with_detail(detail));
     }
 
-    let now = Utc::now().naive_utc();
+    let now = now_local();
     let due = policy.due_date(now, new.loan_days);
 
     let result = sqlx::query(
@@ -101,7 +102,7 @@ pub async fn issue(pool: &SqlitePool, new: &NewLoan) -> AppResult<i64> {
 
 /// Visszavétel: a kölcsönzés lezárása és a példány felszabadítása.
 pub async fn return_loan(pool: &SqlitePool, loan_id: i64, note: Option<&str>) -> AppResult<()> {
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
 
     let row: Option<(i64, Option<chrono::NaiveDateTime>, String)> = sqlx::query_as(
         "SELECT l.book_id, l.returned_at, b.status FROM loans l
@@ -118,15 +119,25 @@ pub async fn return_loan(pool: &SqlitePool, loan_id: i64, note: Option<&str>) ->
         return Err(AppError::conflict("err_already_returned"));
     }
 
-    let now = Utc::now().naive_utc();
-    let mut notes = note.map(str::to_string);
+    let now = now_local();
+    let note = note.map(str::trim).filter(|s| !s.is_empty());
 
-    sqlx::query("UPDATE loans SET returned_at = ?2, notes = COALESCE(?3, notes) WHERE id = ?1")
-        .bind(loan_id)
-        .bind(now)
-        .bind(notes.take())
-        .execute(&mut *tx)
-        .await?;
+    // A visszavételi megjegyzés a kölcsönzéskor rögzített megjegyzés mellé
+    // kerül, nem írja felül azt.
+    sqlx::query(
+        "UPDATE loans SET returned_at = ?2,
+                notes = CASE
+                    WHEN ?3 IS NULL THEN notes
+                    WHEN notes IS NULL OR notes = '' THEN ?3
+                    ELSE notes || ' | ' || ?3
+                END
+         WHERE id = ?1",
+    )
+    .bind(loan_id)
+    .bind(now)
+    .bind(note)
+    .execute(&mut *tx)
+    .await?;
 
     // A példány visszakerül a polcra – kivéve, ha időközben sérültnek/elveszettnek jelölték.
     let new_status =
@@ -155,10 +166,12 @@ pub async fn extend(
     let policy: LoanPolicy = settings::load(pool).await?.loan_policy();
     let days = days.unwrap_or(policy.extension_days).clamp(1, 365);
 
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+
     let row: Option<(chrono::NaiveDateTime, Option<chrono::NaiveDateTime>, i64)> =
         sqlx::query_as("SELECT due_date, returned_at, extensions_count FROM loans WHERE id = ?1")
             .bind(loan_id)
-            .fetch_optional(pool)
+            .fetch_optional(&mut *tx)
             .await?;
 
     let (due_date, returned_at, extensions_count) =
@@ -168,16 +181,17 @@ pub async fn extend(
         return Err(AppError::conflict("err_already_returned"));
     }
 
-    let today = Utc::now().naive_utc().date();
+    let today = today_local();
     let new_due = policy.extend(due_date, today, days);
 
     sqlx::query("UPDATE loans SET due_date = ?2, extensions_count = ?3 WHERE id = ?1")
         .bind(loan_id)
         .bind(new_due)
         .bind(extensions_count + 1)
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
 
+    tx.commit().await?;
     Ok(new_due)
 }
 
@@ -200,7 +214,7 @@ pub async fn list_overdue(pool: &SqlitePool) -> AppResult<Vec<LoanDetail>> {
     let rows = sqlx::query_as::<_, LoanDetail>(&format!(
         "SELECT {DETAIL_COLUMNS}
          {DETAIL_FROM}
-         WHERE l.returned_at IS NULL AND date(l.due_date) < date('now')
+         WHERE l.returned_at IS NULL AND date(l.due_date) < date('now', 'localtime')
          ORDER BY l.due_date "
     ))
     .fetch_all(pool)
@@ -244,6 +258,20 @@ pub async fn history_for_member(
     ))
     .bind(member_id)
     .bind(limit.clamp(1, 1000))
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
+/// Egy példány teljes kölcsönzési története (legújabb elöl).
+pub async fn list_for_book(pool: &SqlitePool, book_id: i64) -> AppResult<Vec<LoanDetail>> {
+    let rows = sqlx::query_as::<_, LoanDetail>(&format!(
+        "SELECT {DETAIL_COLUMNS}
+         {DETAIL_FROM}
+         WHERE l.book_id = ?1
+         ORDER BY l.borrowed_at DESC LIMIT 200 "
+    ))
+    .bind(book_id)
     .fetch_all(pool)
     .await?;
     Ok(rows)

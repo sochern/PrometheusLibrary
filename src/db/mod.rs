@@ -7,12 +7,27 @@ pub mod members;
 pub mod reports;
 pub mod settings;
 
+#[cfg(test)]
+mod integration_tests;
+
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
 use sqlx::SqlitePool;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use crate::error::{AppError, AppResult};
+
+/// A helyi (rendszer-időzónájú) pillanat. A kölcsönzési határidők a könyvtár
+/// helyi napjaihoz igazodnak, nem az UTC-hez: éjfél körül az UTC-s dátum
+/// egy nappal eltérne a könyvtáros által látottól.
+pub fn now_local() -> chrono::NaiveDateTime {
+    chrono::Local::now().naive_local()
+}
+
+/// A mai nap helyi időzóna szerint.
+pub fn today_local() -> chrono::NaiveDate {
+    now_local().date()
+}
 
 /// Alapértelmezett adatbázisfájl a `data/` könyvtárban.
 pub fn default_db_path() -> PathBuf {

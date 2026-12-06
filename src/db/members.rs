@@ -41,15 +41,25 @@ fn push_search(qb: &mut QueryBuilder<Sqlite>, q: Option<&str>, active_only: bool
         qb.push(" AND is_active = 1 ");
     }
     if let Some(term) = q.map(str::trim).filter(|s| !s.is_empty()) {
-        let like = format!("%{}%", term.to_lowercase());
-        qb.push(" AND (LOWER(full_name) LIKE ")
-            .push_bind(like.clone())
-            .push(" OR LOWER(card_number) LIKE ")
-            .push_bind(like.clone())
-            .push(" OR LOWER(COALESCE(email,'')) LIKE ")
-            .push_bind(like)
-            .push(") ");
+        push_term(qb, term);
     }
+}
+
+/// Keresőfeltétel: FTS5 (Unicode-barát, kis/nagybetű- és ékezetfüggetlen),
+/// kiegészítve az olvasójegy-szám részleges egyezésével.
+///
+/// Az SQLite `LOWER()`/`LIKE` csak ASCII-ra működik kis/nagybetű-függetlenül,
+/// ezért cirill és ékezetes nevekre nem használható.
+fn push_term(qb: &mut QueryBuilder<Sqlite>, term: &str) {
+    qb.push(" AND (");
+    if let Some(fts) = super::books::fts_query(term) {
+        qb.push("id IN (SELECT rowid FROM members_fts WHERE members_fts MATCH ")
+            .push_bind(fts)
+            .push(") OR ");
+    }
+    qb.push("card_number LIKE ")
+        .push_bind(format!("%{}%", term.replace(['%', '_'], "")))
+        .push(") ");
 }
 
 /// Egy olvasó azonosító alapján.
@@ -78,18 +88,17 @@ pub async fn get_by_card(pool: &SqlitePool, card_number: &str) -> AppResult<Opti
 
 /// Keresés kártyaszámra vagy névre (gyors kiadáshoz), maximum `limit` találat.
 pub async fn search(pool: &SqlitePool, term: &str, limit: i64) -> AppResult<Vec<Member>> {
-    let like = format!("%{}%", term.trim().to_lowercase());
-    let rows = sqlx::query_as::<_, Member>(
+    let mut qb: QueryBuilder<Sqlite> = QueryBuilder::new(
         "SELECT id, card_number, full_name, email, phone, address, notes, is_active, created_at
-         FROM members
-         WHERE LOWER(full_name) LIKE ?1 OR LOWER(card_number) LIKE ?1
-         ORDER BY is_active DESC, full_name COLLATE NOCASE
-         LIMIT ?2",
-    )
-    .bind(like)
-    .bind(limit.clamp(1, 100))
-    .fetch_all(pool)
-    .await?;
+         FROM members WHERE 1=1 ",
+    );
+    let term = term.trim();
+    if !term.is_empty() {
+        push_term(&mut qb, term);
+    }
+    qb.push(" ORDER BY is_active DESC, full_name COLLATE NOCASE LIMIT ")
+        .push_bind(limit.clamp(1, 100));
+    let rows = qb.build_query_as::<Member>().fetch_all(pool).await?;
     Ok(rows)
 }
 

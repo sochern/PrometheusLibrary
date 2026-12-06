@@ -263,6 +263,24 @@ pub const ALL_KEYS: &[&str] = &[
     "err_conflict",
     "err_member_has_active_loans",
     "err_book_has_active_loans",
+    "err_book_has_history",
+    "theme_light",
+    "theme_dark",
+    "theme_auto",
+    "scan_return_placeholder",
+    "no_matching_loan",
+    "drop_file_here",
+    "selected_file",
+    "status_change",
+    "borrowed_without_loan",
+    "confirm_title",
+    "press_slash_to_search",
+    "backup_hint",
+    "restore_hint",
+    "empty_catalog",
+    "sort_asc",
+    "sort_desc",
+    "menu",
     "confirm_delete_book",
     "confirm_delete_member",
     // Tálca (rendszerterületen futó ikon)
@@ -541,6 +559,24 @@ fn hu(key: &str) -> &'static str {
         "err_conflict" => "Ütközés történt a meglévő adatokkal.",
         "err_member_has_active_loans" => "Az olvasó nem törölhető, amíg aktív kölcsönzése van.",
         "err_book_has_active_loans" => "A könyv nem törölhető, amíg kölcsönözve van.",
+        "err_book_has_history" => "A könyv nem törölhető, mert van kölcsönzési előzménye. Állítsa „Selejtezett” státuszra.",
+        "theme_light" => "Világos",
+        "theme_dark" => "Sötét",
+        "theme_auto" => "Automatikus",
+        "scan_return_placeholder" => "Jelzet, ISBN vagy cím a visszavételhez…",
+        "no_matching_loan" => "Nincs ilyen aktív kölcsönzés.",
+        "drop_file_here" => "Húzza ide a CSV fájlt, vagy kattintson a tallózáshoz",
+        "selected_file" => "Kiválasztott fájl",
+        "status_change" => "Státusz módosítása",
+        "borrowed_without_loan" => "Kölcsönzöttnek jelölt, de nincs rögzített kölcsönzés (importált státusz).",
+        "confirm_title" => "Megerősítés",
+        "press_slash_to_search" => "Gyorskeresés: / billentyű",
+        "backup_hint" => "A mentés a teljes adatbázist tartalmazza: könyvek, olvasók, kölcsönzések, beállítások.",
+        "restore_hint" => "Visszaállításhoz a program leállítása után cserélje le a data/library.sqlite fájlt a mentéssel.",
+        "empty_catalog" => "A katalógus még üres. Importálja a CSV fájlt az Import / Export fülön, vagy vegyen fel új könyvet.",
+        "sort_asc" => "Növekvő",
+        "sort_desc" => "Csökkenő",
+        "menu" => "Menü",
         "confirm_delete_book" => "Biztosan törli ezt a könyvet?\n{title}",
         "confirm_delete_member" => {
             "Biztosan törli ezt az olvasót a kölcsönzési előzményeivel együtt?"
@@ -813,6 +849,32 @@ fn uk(key: &str) -> &'static str {
         "err_conflict" => "Конфлікт із наявними даними.",
         "err_member_has_active_loans" => "Неможливо видалити читача, поки він має активні видачі.",
         "err_book_has_active_loans" => "Неможливо видалити книгу, поки її видано читачеві.",
+        "err_book_has_history" => {
+            "Книгу не можна видалити, бо є історія видач. Встановіть статус «Списано»."
+        }
+        "theme_light" => "Світла",
+        "theme_dark" => "Темна",
+        "theme_auto" => "Автоматична",
+        "scan_return_placeholder" => "Шифр, ISBN або назва для повернення…",
+        "no_matching_loan" => "Такої активної видачі немає.",
+        "drop_file_here" => "Перетягніть CSV-файл сюди або натисніть для вибору",
+        "selected_file" => "Вибраний файл",
+        "status_change" => "Зміна статусу",
+        "borrowed_without_loan" => {
+            "Позначено як видану, але видачі не зареєстровано (імпортований статус)."
+        }
+        "confirm_title" => "Підтвердження",
+        "press_slash_to_search" => "Швидкий пошук: клавіша /",
+        "backup_hint" => "Копія містить усю базу: книги, читачів, видачі, налаштування.",
+        "restore_hint" => {
+            "Для відновлення зупиніть програму й замініть data/library.sqlite файлом копії."
+        }
+        "empty_catalog" => {
+            "Каталог порожній. Імпортуйте CSV на вкладці «Імпорт / Експорт» або додайте книгу."
+        }
+        "sort_asc" => "За зростанням",
+        "sort_desc" => "За спаданням",
+        "menu" => "Меню",
         "confirm_delete_book" => "Справді видалити цю книгу?\n{title}",
         "confirm_delete_member" => "Справді видалити цього читача разом з історією видач?",
         "tray_open" => "Відкрити у браузері",
@@ -1085,6 +1147,24 @@ fn en(key: &str) -> &'static str {
             "The member cannot be deleted while they have active loans."
         }
         "err_book_has_active_loans" => "The book cannot be deleted while it is on loan.",
+        "err_book_has_history" => "This book cannot be deleted because it has loan history. Set its status to \"Archived\" instead.",
+        "theme_light" => "Light",
+        "theme_dark" => "Dark",
+        "theme_auto" => "Automatic",
+        "scan_return_placeholder" => "Shelf mark, ISBN or title to return…",
+        "no_matching_loan" => "No matching active loan.",
+        "drop_file_here" => "Drop a CSV file here, or click to browse",
+        "selected_file" => "Selected file",
+        "status_change" => "Change status",
+        "borrowed_without_loan" => "Marked as borrowed but no loan is recorded (imported status).",
+        "confirm_title" => "Confirmation",
+        "press_slash_to_search" => "Quick search: press /",
+        "backup_hint" => "The backup contains the whole database: books, members, loans and settings.",
+        "restore_hint" => "To restore, stop the program and replace data/library.sqlite with the backup file.",
+        "empty_catalog" => "The catalog is empty. Import a CSV on the Import / Export tab or add a new book.",
+        "sort_asc" => "Ascending",
+        "sort_desc" => "Descending",
+        "menu" => "Menu",
         "confirm_delete_book" => "Delete this book?\n{title}",
         "confirm_delete_member" => "Delete this member together with their loan history?",
         "tray_open" => "Open in browser",

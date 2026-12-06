@@ -83,8 +83,30 @@ impl CsvExporter {
     }
 }
 
-/// CSV mező escape-elése (RFC 4180).
+/// Táblázatkezelő-képlet (CSV-injekció) semlegesítése.
+///
+/// Az Excel/LibreOffice a `=`, `+`, `@` (és szóköz nélküli `-`) karakterrel
+/// kezdődő cellát képletként értelmezi, így egy `=HYPERLINK(...)` című könyv
+/// vagy olvasónév az exportált fájl megnyitásakor kódot futtathatna. Az ilyen
+/// mezők elé aposztróf kerül; a `-` után számjegy (negatív szám, ISBN) marad.
+fn neutralize_formula(value: &str) -> std::borrow::Cow<'_, str> {
+    let mut chars = value.chars();
+    let dangerous = match chars.next() {
+        Some('=') | Some('+') | Some('@') | Some('\t') | Some('\r') => true,
+        Some('-') => !matches!(chars.next(), Some(c) if c.is_ascii_digit()),
+        _ => false,
+    };
+    if dangerous {
+        std::borrow::Cow::Owned(format!("'{value}"))
+    } else {
+        std::borrow::Cow::Borrowed(value)
+    }
+}
+
+/// CSV mező escape-elése (RFC 4180), képlet-semlegesítéssel.
 pub fn escape_field(value: &str) -> String {
+    let value = neutralize_formula(value);
+    let value = value.as_ref();
     let needs_quotes = value.contains(',')
         || value.contains('"')
         || value.contains('\n')
@@ -301,6 +323,17 @@ mod tests {
                 .and_hms_opt(0, 0, 0)
                 .unwrap(),
         }
+    }
+
+    #[test]
+    fn escape_field_neutralizes_spreadsheet_formulas() {
+        assert_eq!(escape_field("=1+1"), "'=1+1");
+        assert_eq!(escape_field("@SUM(A1)"), "'@SUM(A1)");
+        assert_eq!(escape_field("+36 30 123"), "'+36 30 123");
+        assert_eq!(escape_field("- szöveg"), "'- szöveg");
+        // Negatív szám és ISBN-kötőjel változatlan marad.
+        assert_eq!(escape_field("-5"), "-5");
+        assert_eq!(escape_field("978-966-03"), "978-966-03");
     }
 
     #[test]

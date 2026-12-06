@@ -51,20 +51,23 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         match args[i].as_str() {
             "--db" | "--database" => {
                 i += 1;
-                if let Some(path) = args.get(i) {
-                    db_path = PathBuf::from(path);
+                match args.get(i) {
+                    Some(path) => db_path = PathBuf::from(path),
+                    None => usage_error("a(z) --db kapcsolóhoz útvonal kell"),
                 }
             }
             "--import" | "--csv" => {
                 i += 1;
-                if let Some(path) = args.get(i) {
-                    import_file = Some(PathBuf::from(path));
+                match args.get(i) {
+                    Some(path) => import_file = Some(PathBuf::from(path)),
+                    None => usage_error("a(z) --import kapcsolóhoz CSV fájl kell"),
                 }
             }
             "--port" | "-p" => {
                 i += 1;
-                if let Some(value) = args.get(i).and_then(|v| v.parse::<u16>().ok()) {
-                    port = value;
+                match args.get(i).and_then(|v| v.parse::<u16>().ok()) {
+                    Some(value) if value > 0 => port = value,
+                    _ => usage_error("a(z) --port kapcsolóhoz 1–65535 közötti port kell"),
                 }
             }
             "--no-open" | "--headless" => open_browser = false,
@@ -92,6 +95,12 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         i += 1;
+    }
+
+    // A `--dry-run` ígérete, hogy semmi nem íródik az adatbázisba – az eldobás
+    // ezzel ellentétes volna.
+    if dry_run && drop_db {
+        usage_error("a(z) --dry-run nem kombinálható a(z) --drop-db kapcsolóval");
     }
 
     // Egypéldányos védelem: ha már fut egy példány, ne indítsunk másodikat.
@@ -465,6 +474,13 @@ async fn run_cli_import(
     );
     println!("  problémás sorok: {}", report.problems.len());
     Ok(())
+}
+
+/// Hibás parancssor: üzenet + súgó, kilépés 2-es kóddal.
+fn usage_error(message: &str) -> ! {
+    eprintln!("hiba: {message}");
+    print_help();
+    std::process::exit(2);
 }
 
 fn print_help() {

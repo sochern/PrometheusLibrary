@@ -272,6 +272,17 @@ impl BookFilter {
 
     /// Fehérlistázott rendezési oszlop (SQL-injekció kizárva).
     pub fn order_clause(&self) -> String {
+        // A jelzetet természetes sorrendben rendezzük (`Лі 99` < `Лі 100`).
+        if matches!(
+            self.sort_by.as_deref().unwrap_or("location_code"),
+            "location_code" | ""
+        ) {
+            let dir = self.sort_dir.as_sql();
+            return format!(
+                "b.location_code IS NULL, {}, b.id",
+                crate::db::books::location_order_sql("b.location_code", dir)
+            );
+        }
         let column = match self.sort_by.as_deref().unwrap_or("location_code") {
             "title" => "b.title",
             "author" => "b.author",
