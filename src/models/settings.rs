@@ -14,10 +14,13 @@ pub enum SettingKey {
     LibraryName,
     Currency,
     DueSoonDays,
+    AutoBackupEnabled,
+    AutoBackupIntervalHours,
+    AutoBackupKeep,
 }
 
 impl SettingKey {
-    pub const ALL: [SettingKey; 7] = [
+    pub const ALL: [SettingKey; 10] = [
         SettingKey::LoanPeriodDays,
         SettingKey::MaxLoansPerMember,
         SettingKey::ExtensionDays,
@@ -25,6 +28,9 @@ impl SettingKey {
         SettingKey::LibraryName,
         SettingKey::Currency,
         SettingKey::DueSoonDays,
+        SettingKey::AutoBackupEnabled,
+        SettingKey::AutoBackupIntervalHours,
+        SettingKey::AutoBackupKeep,
     ];
 
     pub fn as_str(&self) -> &'static str {
@@ -36,6 +42,9 @@ impl SettingKey {
             SettingKey::LibraryName => "library_name",
             SettingKey::Currency => "currency",
             SettingKey::DueSoonDays => "due_soon_days",
+            SettingKey::AutoBackupEnabled => "auto_backup_enabled",
+            SettingKey::AutoBackupIntervalHours => "auto_backup_interval_hours",
+            SettingKey::AutoBackupKeep => "auto_backup_keep",
         }
     }
 
@@ -48,6 +57,9 @@ impl SettingKey {
             SettingKey::LibraryName => "Бібліотека «Прометей» / Prometheus Könyvtár",
             SettingKey::Currency => "HUF",
             SettingKey::DueSoonDays => "3",
+            SettingKey::AutoBackupEnabled => "0",
+            SettingKey::AutoBackupIntervalHours => "24",
+            SettingKey::AutoBackupKeep => "14",
         }
     }
 }
@@ -62,6 +74,12 @@ pub struct Settings {
     pub default_language: crate::i18n::Language,
     pub library_name: String,
     pub currency: String,
+    /// Automatikus adatbázismentés (zip) be van-e kapcsolva.
+    pub auto_backup_enabled: bool,
+    /// Az automatikus mentések közötti idő órában (1–720).
+    pub auto_backup_interval_hours: i64,
+    /// Hány automatikus mentést őrizzen meg (1–365); a régebbiek törlődnek.
+    pub auto_backup_keep: i64,
 }
 
 impl Default for Settings {
@@ -74,6 +92,9 @@ impl Default for Settings {
             default_language: crate::i18n::Language::Hu,
             library_name: "Бібліотека «Прометей» / Prometheus Könyvtár".to_string(),
             currency: "HUF".to_string(),
+            auto_backup_enabled: false,
+            auto_backup_interval_hours: 24,
+            auto_backup_keep: 14,
         }
     }
 }
@@ -95,6 +116,17 @@ impl Settings {
         }
         if let Some(v) = get(SettingKey::DueSoonDays).and_then(|v| v.parse().ok()) {
             s.due_soon_days = v;
+        }
+        if let Some(v) = get(SettingKey::AutoBackupEnabled) {
+            s.auto_backup_enabled = matches!(v.trim(), "1" | "true");
+        }
+        if let Some(v) =
+            get(SettingKey::AutoBackupIntervalHours).and_then(|v| v.parse::<i64>().ok())
+        {
+            s.auto_backup_interval_hours = v.clamp(1, 720);
+        }
+        if let Some(v) = get(SettingKey::AutoBackupKeep).and_then(|v| v.parse::<i64>().ok()) {
+            s.auto_backup_keep = v.clamp(1, 365);
         }
         if let Some(v) = get(SettingKey::DefaultLanguage) {
             if let Some(lang) = crate::i18n::Language::parse(&v) {

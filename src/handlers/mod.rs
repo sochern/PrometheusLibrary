@@ -110,6 +110,11 @@ pub fn router(state: AppState) -> Router {
         // Beállítások
         .route("/settings", get(api::get_settings).put(api::put_settings))
         .route("/backup", get(api::download_backup))
+        .route("/backups", get(api::list_backups).post(api::create_backup))
+        .route(
+            "/backups/{name}",
+            get(api::download_stored_backup).delete(api::delete_stored_backup),
+        )
         // Import / export
         .route("/import/preview", post(importer::import_preview))
         .route("/import/run", post(importer::import_run))

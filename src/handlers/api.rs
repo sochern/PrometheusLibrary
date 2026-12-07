@@ -648,6 +648,9 @@ pub struct SettingsPayload {
     pub max_loans_per_member: Option<i64>,
     pub extension_days: Option<i64>,
     pub due_soon_days: Option<i64>,
+    pub auto_backup_enabled: Option<bool>,
+    pub auto_backup_interval_hours: Option<i64>,
+    pub auto_backup_keep: Option<i64>,
     pub default_language: Option<String>,
     pub library_name: Option<String>,
     pub currency: Option<String>,
@@ -675,6 +678,20 @@ pub async fn put_settings(
         validate_positive(v, 1, 60, "due_soon_days")?;
         pairs.push((SettingKey::DueSoonDays, v.to_string()));
     }
+    if let Some(v) = payload.auto_backup_enabled {
+        pairs.push((
+            SettingKey::AutoBackupEnabled,
+            if v { "1" } else { "0" }.to_string(),
+        ));
+    }
+    if let Some(v) = payload.auto_backup_interval_hours {
+        validate_positive(v, 1, 720, "auto_backup_interval_hours")?;
+        pairs.push((SettingKey::AutoBackupIntervalHours, v.to_string()));
+    }
+    if let Some(v) = payload.auto_backup_keep {
+        validate_positive(v, 1, 365, "auto_backup_keep")?;
+        pairs.push((SettingKey::AutoBackupKeep, v.to_string()));
+    }
     if let Some(v) = payload.default_language.clone() {
         let lang = Language::parse(&v).ok_or_else(|| {
             AppError::bad_request("err_validation")
@@ -701,6 +718,69 @@ fn validate_positive(value: i64, min: i64, max: i64, field: &'static str) -> App
             "{field}: {value} a [{min}, {max}] tartományon kívül esik"
         )))
     }
+}
+
+// ---------------------------------------------------------------------------
+// Tárolt (zip-elt) mentések
+// ---------------------------------------------------------------------------
+
+use crate::services::backup;
+
+pub async fn list_backups(State(state): State<AppState>) -> AppResult<Json<serde_json::Value>> {
+    let (items, directory) = match state.backup_dir.as_deref() {
+        Some(dir) => (backup::list(dir).await?, Some(dir.display().to_string())),
+        None => (Vec::new(), None),
+    };
+    Ok(Json(
+        serde_json::json!({ "items": items, "directory": directory }),
+    ))
+}
+
+/// Azonnali (kézi) mentés a mentési mappába.
+pub async fn create_backup(State(state): State<AppState>) -> AppResult<Response> {
+    let info = backup::run(&state, backup::BackupKind::Manual).await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(serde_json::json!({ "backup": info })),
+    )
+        .into_response())
+}
+
+pub async fn download_stored_backup(
+    State(state): State<AppState>,
+    Path(name): Path<String>,
+) -> AppResult<Response> {
+    let dir = state
+        .backup_dir
+        .as_deref()
+        .ok_or_else(|| AppError::not_found("err_not_found"))?;
+    let path = backup::resolve(dir, &name)?;
+    let bytes = tokio::fs::read(&path).await?;
+    Ok((
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "application/zip".to_string()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{name}\""),
+            ),
+        ],
+        bytes,
+    )
+        .into_response())
+}
+
+pub async fn delete_stored_backup(
+    State(state): State<AppState>,
+    Path(name): Path<String>,
+) -> AppResult<StatusCode> {
+    let dir = state
+        .backup_dir
+        .as_deref()
+        .ok_or_else(|| AppError::not_found("err_not_found"))?;
+    let path = backup::resolve(dir, &name)?;
+    tokio::fs::remove_file(path).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Teljes adatbázis-mentés: konzisztens SQLite-fájl (`VACUUM INTO`), amely a

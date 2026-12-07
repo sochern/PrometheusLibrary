@@ -571,3 +571,18 @@ kölcsönzési előzménnyel rendelkező könyv nem törölhető, egy példány 
 **Új felület:** oldalsáv-navigáció, világos/sötét/automatikus téma, élő keresés, rendezhető oszlopok,
 részletező oldalpanel, valódi vonalkódos címkenyomtatás, húzással működő import, gyors visszavétel,
 hash-alapú útválasztás (visszagomb), `/` gyorskeresés, mobilbarát elrendezés.
+
+## Automatikus adatbázismentés
+
+A **Beállítások → Automatikus adatbázismentés** szekcióban kapcsolható be. Állítható a gyakoriság
+(1 órától 30 napig, órában vagy napban) és a megőrzött automatikus mentések száma (1–365).
+
+* A mentés konzisztens SQLite-pillanatkép (`VACUUM INTO`), **zip-be csomagolva**, az adatbázis melletti
+  `backups/` mappában (`data/backups/`): `prometheus-backup-ÉÉÉÉHHNN-ÓÓPPMM-auto.zip`.
+* Az ütemező percenként ellenőriz; indulás után ~15 másodperccel is, így a kimaradt mentés pótlódik.
+* A megőrzési szabály csak az **automatikus** mentéseket törli (a legrégebbieket); a „Mentés most”
+  gombbal készített **kézi** mentéseket (`…-manual.zip`) a program sosem törli.
+* A lista letöltési és törlési lehetőséget ad; az API: `GET/POST /api/backups`,
+  `GET/DELETE /api/backups/{név}`.
+* Visszaállítás: állítsa le a programot, csomagolja ki a zip-ből az `.sqlite` fájlt, és cserélje le vele a
+  `data/library.sqlite` fájlt.

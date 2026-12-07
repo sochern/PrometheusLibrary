@@ -155,7 +155,14 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    let state = AppState::new(pool);
+    // A zip-elt mentések az adatbázis melletti `backups/` mappába kerülnek.
+    let backup_dir = db_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| std::path::Path::new("."))
+        .join("backups");
+    let state = AppState::new(pool).with_backup_dir(backup_dir);
+    prometheus_library::services::backup::spawn_scheduler(state.clone());
     let router = app(state);
 
     let addr = SocketAddr::from(([127, 0, 0, 1], port));

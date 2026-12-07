@@ -1,5 +1,6 @@
 //! Szolgáltatásréteg: CSV import, export és kapcsolódó üzleti logika.
 
+pub mod backup;
 pub mod csv_import;
 pub mod export;
 

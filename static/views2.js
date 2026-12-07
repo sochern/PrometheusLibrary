@@ -426,6 +426,9 @@ VIEWS.settings = {
   async render(root) {
     const s = await api('/settings');
     state.settings = s;
+    // Az óraszámot napokban mutatjuk, ha egész napra esik.
+    const hours = s.auto_backup_interval_hours || 24;
+    const intervalParts = hours % 24 === 0 ? { value: hours / 24, unit: 24 } : { value: hours, unit: 1 };
     const num = (name, key, min, max) => `<label class="field">${esc(t(key))}<input type="number" name="${name}" min="${min}" max="${max}" value="${s[name]}"></label>`;
     root.innerHTML = `
       <div class="grid cols-2">
@@ -448,7 +451,25 @@ VIEWS.settings = {
           <hr style="border:0;border-top:1px solid var(--border);margin:18px 0">
           <dl class="props"><dt>${esc(t('version'))}</dt><dd class="mono">${esc(state.version)}</dd></dl>
         </section>
-      </div>`;
+      </div>
+      <section class="card" id="auto-backup" style="margin-top:16px">
+        <div class="card-head"><h2>${icon('clock')} ${esc(t('auto_backup'))}</h2></div>
+        <div class="card-pad">
+          <p class="muted" style="margin-top:0">${esc(t('auto_backup_hint'))}</p>
+          <form id="backup-form" class="form-grid" novalidate>
+            <label class="check span-all"><input type="checkbox" name="enabled" ${s.auto_backup_enabled ? 'checked' : ''}> <b>${esc(t('auto_backup_enable'))}</b></label>
+            <label class="field">${esc(t('auto_backup_interval'))}
+              <span style="display:flex;gap:6px"><input type="number" name="every" min="1" max="720" value="${intervalParts.value}" required>
+                <select name="unit" style="width:auto"><option value="1"${intervalParts.unit === 1 ? ' selected' : ''}>${esc(t('hours'))}</option><option value="24"${intervalParts.unit === 24 ? ' selected' : ''}>${esc(t('days'))}</option></select></span></label>
+            <label class="field">${esc(t('auto_backup_keep'))}<input type="number" name="keep" min="1" max="365" value="${s.auto_backup_keep}" required></label>
+            <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap">
+              <button type="submit" class="btn btn-primary">${esc(t('save'))}</button>
+              <button type="button" class="btn" id="backup-now">${icon('download')} ${esc(t('backup_now'))}</button></div>
+          </form>
+        </div>
+        <div class="card-head" style="border-top:1px solid var(--border)"><h3>${esc(t('stored_backups'))}</h3><span class="muted mono" id="backup-dir" style="font-size:.82rem"></span></div>
+        <div id="backup-list">${skeleton(2)}</div>
+      </section>`;
     $('#settings-form', root).addEventListener('submit', async (e) => {
       e.preventDefault();
       const d = formToObject(e.target);
@@ -457,8 +478,62 @@ VIEWS.settings = {
       const saved = await attempt(() => api('/settings', { method: 'PUT', body }), 'settings_saved');
       if (saved) { state.settings = saved; applyStaticTranslations(); }
     });
+
+    $('#backup-form', root).addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const d = formToObject(e.target);
+      const hours = Math.round(Number(d.every) * Number(d.unit));
+      if (!(hours >= 1 && hours <= 720)) { toast(`${t('auto_backup_interval')}: 1–720 ${t('hours')}`, true); return; }
+      const saved = await attempt(() => api('/settings', { method: 'PUT', body: {
+        auto_backup_enabled: e.target.enabled.checked,
+        auto_backup_interval_hours: hours,
+        auto_backup_keep: Number(d.keep),
+      } }), 'settings_saved');
+      if (saved) state.settings = saved;
+    });
+
+    const list = () => loadBackupList(root);
+    const nowBtn = $('#backup-now', root);
+    nowBtn.addEventListener('click', async () => {
+      // (az `event.currentTarget` az await után már null, ezért külön változóban tartjuk)
+      nowBtn.disabled = true;
+      await attempt(() => api('/backups', { method: 'POST' }), 'backup_created');
+      nowBtn.disabled = false;
+      list();
+    });
+    $('#backup-list', root).addEventListener('click', async (e) => {
+      const del = e.target.closest('[data-del-backup]');
+      if (!del) return;
+      if (!(await confirmDialog(t('confirm_delete_backup'), { danger: true, okLabel: t('delete') }))) return;
+      if (await attempt(() => api(`/backups/${encodeURIComponent(del.dataset.delBackup)}`, { method: 'DELETE' }), 'success_deleted')) list();
+    });
+    list();
   },
 };
+
+function fmtSize(bytes) {
+  if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+async function loadBackupList(root) {
+  const host = $('#backup-list', root);
+  if (!host) return;
+  try {
+    const data = await api('/backups');
+    $('#backup-dir', root).textContent = data.directory ? `${t('backup_folder')}: ${data.directory}` : '';
+    host.innerHTML = data.items.length
+      ? `<div class="table-wrap"><table><thead><tr><th>${esc(t('created_at'))}</th><th>${esc(t('status'))}</th><th class="num">${esc(t('file_size'))}</th><th></th></tr></thead><tbody>
+          ${data.items.map((b) => `<tr><td class="mono">${esc(b.created_at)}</td>
+            <td><span class="badge ${b.kind === 'auto' ? 'info' : ''}">${esc(t('backup_kind_' + b.kind))}</span></td>
+            <td class="num mono">${fmtSize(b.size_bytes)}</td>
+            <td><div class="row-actions">
+              <a class="btn btn-sm" href="${API}/backups/${encodeURIComponent(b.name)}" download>${icon('download')}</a>
+              <button type="button" class="btn btn-sm btn-danger btn-icon" data-del-backup="${esc(b.name)}" aria-label="${esc(t('delete'))}">${icon('trash')}</button></div></td></tr>`).join('')}
+        </tbody></table></div>`
+      : emptyState(t('no_backups'), 'folder');
+  } catch (err) { host.innerHTML = emptyState(err.message, 'alert'); }
+}
 
 async function refreshCategories() {
   try { state.categories = (await api('/categories')).items; } catch (_) { /* marad a régi */ }
