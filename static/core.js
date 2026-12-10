@@ -303,3 +303,58 @@ function formToObject(form) {
 
 const numOrNull = (v) => (v === '' || v === undefined || v === null || Number.isNaN(Number(v)) ? null : Number(v));
 const strOrNull = (v) => (v === '' || v === undefined || v === null ? null : v);
+
+/* ------------------------------------------------------------------ foglalások */
+
+/** A mai nap helyi időzóna szerint (ÉÉÉÉ-HH-NN). */
+const localToday = () => new Date().toLocaleDateString('sv-SE');
+
+/** Foglalás állapotjelvénye: félretett (határidővel) vagy várólista-sorszám. */
+function reservationBadge(r) {
+  if (r.status === 'ready') {
+    const late = r.hold_until && daysBetween(localToday(), r.hold_until) < 0;
+    return `<span class="badge ${late ? 'danger' : 'info'}">${esc(t('reservation_ready'))} · ${esc(t('hold_until'))}: ${esc(fmtDate(r.hold_until))}</span>`;
+  }
+  return `<span class="badge">${esc(t('reservation_waiting'))} · #${r.queue_position}</span>`;
+}
+
+/** Figyelmeztető ablak: a könyvet félre kell tenni az előjegyzőnek. */
+function showReservationAlert(r) {
+  const contact = [r.member_phone, r.member_email].filter(Boolean).map(esc).join(' · ');
+  const dlg = openDialog({
+    title: t('reservation_alert_title'),
+    small: true,
+    body: `<p style="margin:0 0 12px">${esc(t('reservation_alert_text'))}</p>
+      <div class="card card-pad" style="border-color:var(--info)">
+        <div style="font-size:1.05rem"><b>${esc(r.member_name)}</b> <span class="mono muted">${esc(r.member_card)}</span></div>
+        ${contact ? `<div style="margin-top:4px">${contact}</div>` : ''}
+        <hr style="border:0;border-top:1px solid var(--border);margin:12px 0">
+        <div><b>${esc(r.book_title)}</b> <span class="mono muted">${esc(r.location_code || '')}</span></div>
+        <div class="muted" style="margin-top:4px">${esc(t('hold_until'))}: <b>${esc(fmtDate(r.hold_until))}</b></div>
+      </div>`,
+    footer: `<button type="button" class="btn btn-primary" data-close>OK</button>`,
+  });
+  $('[data-close].btn-primary', dlg).focus();
+}
+
+/** Visszavétel; ha a könyvre van várakozó, figyelmeztető ablakot nyit. Igaz, ha sikerült. */
+async function returnLoan(loanId) {
+  const res = await attempt(() => api(`/loans/${loanId}/return`, { method: 'POST', body: {} }), 'loan_returned');
+  if (!res) return false;
+  if (res.reservation) showReservationAlert(res.reservation);
+  return true;
+}
+
+/** Foglalás lemondása megerősítéssel; ha a következő várakozó előlépett, jelzi. */
+async function cancelReservation(id) {
+  if (!(await confirmDialog(t('confirm_cancel_reservation'), { danger: true, okLabel: t('delete') }))) return false;
+  const res = await attempt(() => api(`/reservations/${id}/cancel`, { method: 'POST' }), 'reservation_cancelled');
+  if (!res) return false;
+  if (res.promoted) showReservationAlert(res.promoted);
+  return true;
+}
+
+/** A félretett könyv kiadása az előjegyzőnek. */
+function lendReservation(r) {
+  return attempt(() => api('/loans', { method: 'POST', body: { book_id: r.book_id, member_id: r.member_id } }), 'loan_created');
+}

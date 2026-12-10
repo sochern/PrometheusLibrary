@@ -154,9 +154,18 @@ pub async fn get_book(
 ) -> AppResult<Json<serde_json::Value>> {
     let book = db::books::get(&state.pool, id).await?;
     let active_loan = db::loans::active_for_book(&state.pool, id).await?;
+    let reservations = db::reservations::list(
+        &state.pool,
+        &crate::models::ReservationFilter {
+            book_id: Some(id),
+            ..Default::default()
+        },
+    )
+    .await?;
     Ok(Json(serde_json::json!({
         "book": book,
         "active_loan": active_loan,
+        "reservations": reservations,
     })))
 }
 
@@ -253,6 +262,16 @@ pub async fn set_book_status(
 pub struct DuplicatePayload {
     #[serde(default)]
     pub location_code: Option<String>,
+}
+
+/// Új könyv felvétele előtti ellenőrzés: van-e már hasonló cím/ISBN a katalógusban.
+/// Csak tájékoztat; a felvételt nem tiltja (egy címből több példány is lehet).
+pub async fn check_duplicates(
+    State(state): State<AppState>,
+    Json(query): Json<crate::services::duplicates::DuplicateQuery>,
+) -> AppResult<Json<serde_json::Value>> {
+    let items = crate::services::duplicates::find_similar(&state.pool, &query).await?;
+    Ok(Json(serde_json::json!({ "items": items })))
 }
 
 pub async fn duplicate_book(
@@ -525,10 +544,13 @@ pub async fn return_loan(
     payload: Option<Json<ReturnPayload>>,
 ) -> AppResult<Json<serde_json::Value>> {
     let notes = payload.and_then(|Json(p)| p.notes);
-    db::loans::return_loan(&state.pool, id, notes.as_deref()).await?;
-    Ok(Json(
-        serde_json::json!({ "id": id, "loan": db::loans::get(&state.pool, id).await? }),
-    ))
+    let reservation = db::loans::return_loan(&state.pool, id, notes.as_deref()).await?;
+    Ok(Json(serde_json::json!({
+        "id": id,
+        "loan": db::loans::get(&state.pool, id).await?,
+        // Ha a könyvre van várakozó, itt az átvételre váró foglalás adatai.
+        "reservation": reservation,
+    })))
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -651,6 +673,8 @@ pub struct SettingsPayload {
     pub auto_backup_enabled: Option<bool>,
     pub auto_backup_interval_hours: Option<i64>,
     pub auto_backup_keep: Option<i64>,
+    pub reservation_hold_days: Option<i64>,
+    pub max_reservations_per_member: Option<i64>,
     pub default_language: Option<String>,
     pub library_name: Option<String>,
     pub currency: Option<String>,
@@ -692,6 +716,14 @@ pub async fn put_settings(
         validate_positive(v, 1, 365, "auto_backup_keep")?;
         pairs.push((SettingKey::AutoBackupKeep, v.to_string()));
     }
+    if let Some(v) = payload.reservation_hold_days {
+        validate_positive(v, 1, 60, "reservation_hold_days")?;
+        pairs.push((SettingKey::ReservationHoldDays, v.to_string()));
+    }
+    if let Some(v) = payload.max_reservations_per_member {
+        validate_positive(v, 1, 50, "max_reservations_per_member")?;
+        pairs.push((SettingKey::MaxReservationsPerMember, v.to_string()));
+    }
     if let Some(v) = payload.default_language.clone() {
         let lang = Language::parse(&v).ok_or_else(|| {
             AppError::bad_request("err_validation")
@@ -718,6 +750,63 @@ fn validate_positive(value: i64, min: i64, max: i64, field: &'static str) -> App
             "{field}: {value} a [{min}, {max}] tartományon kívül esik"
         )))
     }
+}
+
+// ---------------------------------------------------------------------------
+// Foglalások / várólista
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize, Default)]
+pub struct ReservationListQuery {
+    pub state: Option<String>,
+    pub book_id: Option<i64>,
+    pub member_id: Option<i64>,
+}
+
+pub async fn list_reservations(
+    State(state): State<AppState>,
+    Query(query): Query<ReservationListQuery>,
+) -> AppResult<Json<serde_json::Value>> {
+    let items = db::reservations::list(
+        &state.pool,
+        &crate::models::ReservationFilter {
+            state: query.state,
+            book_id: query.book_id,
+            member_id: query.member_id,
+        },
+    )
+    .await?;
+    Ok(Json(serde_json::json!({
+        "items": items,
+        "today": db::today_local().to_string(),
+    })))
+}
+
+pub async fn create_reservation(
+    State(state): State<AppState>,
+    Json(payload): Json<crate::models::NewReservation>,
+) -> AppResult<Response> {
+    let id = db::reservations::create(&state.pool, &payload).await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(serde_json::json!({
+            "id": id,
+            "reservation": db::reservations::get(&state.pool, id).await?,
+        })),
+    )
+        .into_response())
+}
+
+/// Foglalás lemondása; ha félretett foglalás volt, a `promoted` a következő várakozó.
+pub async fn cancel_reservation(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> AppResult<Json<serde_json::Value>> {
+    let promoted = db::reservations::cancel(&state.pool, id).await?;
+    Ok(Json(serde_json::json!({
+        "reservation": db::reservations::get(&state.pool, id).await?,
+        "promoted": promoted,
+    })))
 }
 
 // ---------------------------------------------------------------------------

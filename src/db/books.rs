@@ -339,6 +339,11 @@ pub async fn set_status(pool: &SqlitePool, id: i64, status: BookStatus) -> AppRe
     if affected == 0 {
         return Err(AppError::not_found("err_book_not_found"));
     }
+
+    // A kézzel újra szabaddá tett könyv a várólista elejére kerül.
+    if status == BookStatus::Available {
+        super::reservations::promote_if_available(pool, id).await?;
+    }
     Ok(())
 }
 

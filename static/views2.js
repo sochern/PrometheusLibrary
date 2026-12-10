@@ -3,7 +3,7 @@
 
 /* ================================================================== kölcsönzés */
 
-const circ = { tab: 'active', pickBook: null, pickMember: null, today: '' };
+const circ = { tab: 'active', pickBook: null, pickMember: null, today: '', readyByBook: new Map(), resById: new Map() };
 
 function loanRow(l, tab) {
   const left = daysBetween(circ.today, l.due_date);
@@ -29,18 +29,34 @@ VIEWS.circulation = {
   title: 'nav_circulation',
   async render(root) {
     root.innerHTML = skeleton(6);
-    const [activeRes, returnedRes] = await Promise.all([
+    const [activeRes, returnedRes, resRes] = await Promise.all([
       api('/loans?state=active'),
       circ.tab === 'history' ? api('/loans?state=returned') : Promise.resolve({ returned: [] }),
+      api('/reservations').catch(() => ({ items: [] })),
     ]);
     circ.today = activeRes.today;
+    const reservations = resRes.items;
+    const readyCount = reservations.filter((r) => r.status === 'ready').length;
+    circ.resById = new Map(reservations.map((r) => [String(r.id), r]));
+    circ.readyByBook = new Map(reservations.filter((r) => r.status === 'ready').map((r) => [r.book_id, r]));
     const active = activeRes.active;
     const overdue = active.filter((l) => daysBetween(circ.today, l.due_date) < 0);
     state.counts.overdue = overdue.length;
     updateNavBadges();
 
     const lists = { active, overdue, history: returnedRes.returned };
-    const rows = lists[circ.tab] || active;
+    const isRes = circ.tab === 'reservations';
+    const rows = isRes ? reservations : (lists[circ.tab] || active);
+
+    const resTable = () => `<table><thead><tr><th>${esc(t('book'))}</th><th>${esc(t('member'))}</th><th>${esc(t('created_at'))}</th><th>${esc(t('status'))}</th><th></th></tr></thead><tbody>
+      ${reservations.map((r) => `<tr ${r.status === 'ready' ? 'style="background:var(--info-soft)"' : ''}>
+        <td><div class="title">${esc(r.book_title)}</div><div class="sub mono">${esc(r.location_code || '')}</div></td>
+        <td><a href="#" data-member="${r.member_id}">${esc(r.member_name)}</a><div class="sub">${esc([r.member_card, r.member_phone].filter(Boolean).join(' · '))}</div></td>
+        <td class="mono">${esc(fmtDate(r.created_at))}</td><td>${reservationBadge(r)}</td>
+        <td><div class="row-actions">
+          ${r.status === 'ready' ? `<button type="button" class="btn btn-sm btn-primary" data-res-lend="${r.id}">${icon('circulation')} ${esc(t('borrow'))}</button>` : ''}
+          <button type="button" class="btn btn-sm btn-icon" data-res-cancel="${r.id}" aria-label="${esc(t('cancel_reservation'))}">${icon('close')}</button></div></td></tr>`).join('')}
+      </tbody></table>`;
 
     root.innerHTML = `
       <div class="grid cols-2" style="margin-bottom:16px">
@@ -67,10 +83,10 @@ VIEWS.circulation = {
         </section>
       </div>
       <div class="tabs" role="tablist">
-        ${[['active', active.length, ''], ['overdue', overdue.length, overdue.length ? 'danger' : ''], ['history', null, '']].map(([k, n, c]) => `
-          <button type="button" role="tab" data-tab="${k}" aria-selected="${circ.tab === k}">${esc(t(k === 'active' ? 'loan_active' : k === 'overdue' ? 'loan_overdue' : 'history'))}${n === null ? '' : `<span class="n ${c}">${n}</span>`}</button>`).join('')}
+        ${[['active', active.length, ''], ['overdue', overdue.length, overdue.length ? 'danger' : ''], ['reservations', reservations.length, readyCount ? 'info' : ''], ['history', null, '']].map(([k, n, c]) => `
+          <button type="button" role="tab" data-tab="${k}" aria-selected="${circ.tab === k}">${esc(t(k === 'active' ? 'loan_active' : k === 'overdue' ? 'loan_overdue' : k === 'reservations' ? 'reservations' : 'history'))}${n === null ? '' : `<span class="n ${c}">${n}</span>`}</button>`).join('')}
       </div>
-      <div class="card"><div class="table-wrap">${rows.length ? `<table><thead><tr>
+      <div class="card"><div class="table-wrap">${isRes ? (rows.length ? resTable() : emptyState(t('no_reservations'), 'check')) : rows.length ? `<table><thead><tr>
         <th>${esc(t('book'))}</th><th>${esc(t('member'))}</th><th>${esc(t('borrowed_at'))}</th>
         <th>${esc(circ.tab === 'history' ? t('returned_at') : t('due_date'))}</th><th>${esc(t('status'))}</th><th></th></tr></thead>
         <tbody>${rows.map((l) => loanRow(l, circ.tab)).join('')}</tbody></table>` : emptyState(t(circ.tab === 'history' ? 'no_history' : 'no_active_loans'), 'check')}</div></div>`;
@@ -89,8 +105,12 @@ function renderPicks(root) {
   memberBox.innerHTML = circ.pickMember
     ? selected('user', circ.pickMember.full_name, circ.pickMember.card_number, 'member')
     : `<input id="pick-member" autocomplete="off" placeholder="${esc(t('search_member'))}" aria-label="${esc(t('select_member'))}"><div class="picker-results" hidden></div>`;
+  const held = circ.pickBook && circ.readyByBook.get(circ.pickBook.id);
+  const heldNote = held
+    ? `<div class="badge ${circ.pickMember && circ.pickMember.id === held.member_id ? 'ok' : 'warn'}" style="margin-top:6px">${esc(t('held_for'))}: ${esc(held.member_name)} · ${esc(t('hold_until'))}: ${esc(fmtDate(held.hold_until))}</div>`
+    : '';
   bookBox.innerHTML = circ.pickBook
-    ? selected('book', circ.pickBook.title, circ.pickBook.location_code || '', 'book')
+    ? selected('book', circ.pickBook.title, circ.pickBook.location_code || '', 'book') + heldNote
     : `<input id="pick-book" autocomplete="off" placeholder="${esc(t('search_book'))}" aria-label="${esc(t('select_book'))}"><div class="picker-results" hidden></div>`;
 }
 
@@ -119,7 +139,7 @@ function bindCirculation(root, active) {
       (m) => { circ.pickMember = m; renderPicks(root); bindPickers(); });
 
     dropdown($('#pick-book', root), async (q) => (await api(`/books${qs({ q, status: 'available', per_page: 8 })}`)).items,
-      (it, i) => `<button type="button" data-i="${i}"><span class="grow"><b>${esc(it.book.title)}</b><div class="muted">${esc(it.book.author || '')}</div></span><span class="mono">${esc(it.book.location_code || '')}</span></button>`,
+      (it, i) => `<button type="button" data-i="${i}"><span class="grow"><b>${esc(it.book.title)}</b><div class="muted">${esc(it.book.author || '')}</div></span><span class="mono">${esc(it.book.location_code || '')}</span>${circ.readyByBook.has(it.book.id) ? `<span class="badge info">${esc(t('reserved_badge'))}</span>` : ''}</button>`,
       (it) => { circ.pickBook = it.book; renderPicks(root); bindPickers(); });
 
     $$('[data-clear]', root).forEach((btn) => btn.addEventListener('click', () => {
@@ -140,7 +160,7 @@ function bindCirculation(root, active) {
     return active.filter((l) => `${l.book_title} ${l.location_code || ''} ${l.member_name} ${l.member_card}`.toLowerCase().includes(needle)).slice(0, 8);
   };
   const doReturn = async (id) => {
-    if (await attempt(() => api(`/loans/${id}/return`, { method: 'POST', body: {} }), 'loan_returned')) VIEWS.circulation.render(root);
+    if (await returnLoan(id)) VIEWS.circulation.render(root);
   };
   scan.addEventListener('input', () => {
     const matches = find(scan.value);
@@ -171,6 +191,10 @@ function bindCirculation(root, active) {
     if (tab) { circ.tab = tab.dataset.tab; VIEWS.circulation.render(root); return; }
     const ret = e.target.closest('[data-return]');
     if (ret) { doReturn(ret.dataset.return); return; }
+    const resLend = e.target.closest('[data-res-lend]');
+    if (resLend) { if (await lendReservation(circ.resById.get(resLend.dataset.resLend))) VIEWS.circulation.render(root); return; }
+    const resCancel = e.target.closest('[data-res-cancel]');
+    if (resCancel) { if (await cancelReservation(resCancel.dataset.resCancel)) VIEWS.circulation.render(root); return; }
     const ext = e.target.closest('[data-extend]');
     if (ext) { if (await attempt(() => api(`/loans/${ext.dataset.extend}/extend`, { method: 'POST', body: {} }), 'loan_extended')) VIEWS.circulation.render(root); return; }
     const member = e.target.closest('[data-member]');
@@ -228,8 +252,10 @@ async function loadMembers(root) {
 }
 
 async function openMemberDrawer(id, onChange) {
-  let m;
-  try { m = await api(`/members/${id}`); } catch (err) { toast(err.message, true); return; }
+  let m, reservations;
+  try {
+    [m, reservations] = await Promise.all([api(`/members/${id}`), api(`/reservations?member_id=${id}`).then((r) => r.items)]);
+  } catch (err) { toast(err.message, true); return; }
   const refresh = () => { dlg.close(); if (onChange) onChange(); };
   const today = new Date().toISOString();
 
@@ -248,6 +274,10 @@ async function openMemberDrawer(id, onChange) {
     body: `<div style="margin-bottom:14px"><span class="badge ${m.is_active ? 'ok' : ''}">${esc(t(m.is_active ? 'active' : 'inactive'))}</span> <span class="mono muted">${esc(m.card_number)}</span></div>
       <dl class="props">${props}</dl>
       <h3 style="margin:22px 0 8px">${esc(t('active_loans'))}</h3>${loanList(m.active_loans, true)}
+      <h3 style="margin:22px 0 8px">${esc(t('reservations'))}${reservations.length ? ` <span class="badge info">${reservations.length}</span>` : ''}</h3>
+      ${reservations.length ? `<ul class="list" style="border:1px solid var(--border);border-radius:10px">${reservations.map((r) => `
+        <li><div class="grow"><b>${esc(r.book_title)}</b><div style="margin-top:2px">${reservationBadge(r)}</div></div>
+          <button type="button" class="btn btn-sm btn-icon" data-res-cancel="${r.id}" aria-label="${esc(t('cancel_reservation'))}">${icon('close')}</button></li>`).join('')}</ul>` : `<p class="muted">${esc(t('no_reservations'))}</p>`}
       <h3 style="margin:22px 0 8px">${esc(t('history'))}</h3>${loanList(m.history, false)}`,
     footer: `<div class="left"><button type="button" class="btn btn-danger" data-act="delete">${icon('trash')}</button>
         <button type="button" class="btn" data-act="toggle">${esc(t(m.is_active ? 'deactivate' : 'activate'))}</button></div>
@@ -256,7 +286,9 @@ async function openMemberDrawer(id, onChange) {
   });
   dlg.addEventListener('click', async (e) => {
     const ret = e.target.closest('[data-return]');
-    if (ret) { if (await attempt(() => api(`/loans/${ret.dataset.return}/return`, { method: 'POST', body: {} }), 'loan_returned')) { dlg.close(); openMemberDrawer(id, onChange); if (onChange) onChange(); } return; }
+    if (ret) { if (await returnLoan(ret.dataset.return)) { dlg.close(); openMemberDrawer(id, onChange); if (onChange) onChange(); } return; }
+    const resCancel = e.target.closest('[data-res-cancel]');
+    if (resCancel) { if (await cancelReservation(resCancel.dataset.resCancel)) { dlg.close(); openMemberDrawer(id, onChange); } return; }
     const act = e.target.closest('[data-act]')?.dataset.act;
     if (act === 'edit') { dlg.close(); openMemberForm(m, () => { if (onChange) onChange(); openMemberDrawer(id, onChange); }); }
     else if (act === 'toggle') { if (await attempt(() => api(`/members/${id}/active`, { method: 'PUT', body: { is_active: !m.is_active } }), 'success_saved')) refresh(); }
@@ -438,6 +470,7 @@ VIEWS.settings = {
             <label class="field span-all">${esc(t('library_name'))}<input name="library_name" value="${esc(s.library_name)}"></label>
             ${num('loan_period_days', 'loan_period_days', 1, 365)}${num('max_loans_per_member', 'max_loans_per_member', 1, 100)}
             ${num('extension_days', 'extension_days', 1, 365)}${num('due_soon_days', 'due_soon_days', 1, 60)}
+            ${num('reservation_hold_days', 'reservation_hold_days', 1, 60)}${num('max_reservations_per_member', 'max_reservations_per_member', 1, 50)}
             <label class="field">${esc(t('default_language'))}<select name="default_language">${LANGS.map((l) => `<option value="${l.code}"${s.default_language === l.code ? ' selected' : ''}>${l.name}</option>`).join('')}</select></label>
             <label class="field">${esc(t('currency'))}<input name="currency" value="${esc(s.currency)}" maxlength="8"></label>
           </div>
@@ -474,7 +507,7 @@ VIEWS.settings = {
       e.preventDefault();
       const d = formToObject(e.target);
       const body = { library_name: d.library_name, currency: d.currency, default_language: d.default_language };
-      ['loan_period_days', 'max_loans_per_member', 'extension_days', 'due_soon_days'].forEach((k) => { body[k] = Number(d[k]); });
+      ['loan_period_days', 'max_loans_per_member', 'extension_days', 'due_soon_days', 'reservation_hold_days', 'max_reservations_per_member'].forEach((k) => { body[k] = Number(d[k]); });
       const saved = await attempt(() => api('/settings', { method: 'PUT', body }), 'settings_saved');
       if (saved) { state.settings = saved; applyStaticTranslations(); }
     });
@@ -537,4 +570,31 @@ async function loadBackupList(root) {
 
 async function refreshCategories() {
   try { state.categories = (await api('/categories')).items; } catch (_) { /* marad a régi */ }
+}
+
+/* ------------------------------------------------------------ olvasó-választó */
+
+/** Keresős olvasóválasztó ablak; a kiválasztott aktív olvasóval hívja az `onPick`-et. */
+function openMemberPicker(title, onPick) {
+  const dlg = openDialog({
+    title,
+    small: true,
+    body: `<div class="picker"><input id="mp-q" autocomplete="off" placeholder="${esc(t('search_member'))}" aria-label="${esc(t('select_member'))}">
+      <div id="mp-results" style="margin-top:8px"></div></div>`,
+  });
+  const input = $('#mp-q', dlg);
+  const box = $('#mp-results', dlg);
+  const run = debounce(async () => {
+    const q = input.value.trim();
+    if (!q) { box.innerHTML = ''; return; }
+    try {
+      const items = (await api(`/members/search${qs({ q, limit: 8 })}`)).items.filter((m) => m.is_active);
+      box.innerHTML = items.length
+        ? `<div class="card" style="overflow:hidden">${items.map((m, i) => `<button type="button" data-i="${i}" class="btn btn-ghost" style="width:100%;justify-content:space-between;border-radius:0"><b>${esc(m.full_name)}</b><span class="muted mono">${esc(m.card_number)}</span></button>`).join('')}</div>`
+        : emptyState(t('no_results'));
+      $$('button[data-i]', box).forEach((btn) => btn.addEventListener('click', () => { dlg.close(); onPick(items[Number(btn.dataset.i)]); }));
+    } catch (err) { toast(err.message, true); }
+  }, 220);
+  input.addEventListener('input', run);
+  input.focus();
 }

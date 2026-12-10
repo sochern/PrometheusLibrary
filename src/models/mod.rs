@@ -5,6 +5,7 @@ pub mod category;
 pub mod dashboard;
 pub mod loan;
 pub mod member;
+pub mod reservation;
 pub mod settings;
 
 pub use book::{Book, BookFilter, BookLabel, BookListItem, BookPatch, BookStatus, NewBook};
@@ -12,6 +13,7 @@ pub use category::{Category, NewCategory};
 pub use dashboard::{CategoryBreakdown, DashboardStats, DueWarning, TopBook, TopMember};
 pub use loan::{Loan, LoanDecision, LoanDetail, LoanPolicy, LoanStatus, NewLoan};
 pub use member::{Member, MemberDetail, MemberPatch, NewMember};
+pub use reservation::{NewReservation, ReservationDetail, ReservationFilter};
 pub use settings::{SettingKey, Settings};
 
 use serde::{Deserialize, Serialize};

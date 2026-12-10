@@ -17,10 +17,12 @@ pub enum SettingKey {
     AutoBackupEnabled,
     AutoBackupIntervalHours,
     AutoBackupKeep,
+    ReservationHoldDays,
+    MaxReservationsPerMember,
 }
 
 impl SettingKey {
-    pub const ALL: [SettingKey; 10] = [
+    pub const ALL: [SettingKey; 12] = [
         SettingKey::LoanPeriodDays,
         SettingKey::MaxLoansPerMember,
         SettingKey::ExtensionDays,
@@ -31,6 +33,8 @@ impl SettingKey {
         SettingKey::AutoBackupEnabled,
         SettingKey::AutoBackupIntervalHours,
         SettingKey::AutoBackupKeep,
+        SettingKey::ReservationHoldDays,
+        SettingKey::MaxReservationsPerMember,
     ];
 
     pub fn as_str(&self) -> &'static str {
@@ -45,6 +49,8 @@ impl SettingKey {
             SettingKey::AutoBackupEnabled => "auto_backup_enabled",
             SettingKey::AutoBackupIntervalHours => "auto_backup_interval_hours",
             SettingKey::AutoBackupKeep => "auto_backup_keep",
+            SettingKey::ReservationHoldDays => "reservation_hold_days",
+            SettingKey::MaxReservationsPerMember => "max_reservations_per_member",
         }
     }
 
@@ -60,6 +66,8 @@ impl SettingKey {
             SettingKey::AutoBackupEnabled => "0",
             SettingKey::AutoBackupIntervalHours => "24",
             SettingKey::AutoBackupKeep => "14",
+            SettingKey::ReservationHoldDays => "3",
+            SettingKey::MaxReservationsPerMember => "5",
         }
     }
 }
@@ -80,6 +88,10 @@ pub struct Settings {
     pub auto_backup_interval_hours: i64,
     /// Hány automatikus mentést őrizzen meg (1–365); a régebbiek törlődnek.
     pub auto_backup_keep: i64,
+    /// Hány napig tartja félre a visszahozott, előjegyzett könyvet (1–60).
+    pub reservation_hold_days: i64,
+    /// Egy olvasó legfeljebb ennyi nyitott előjegyzést tarthat (1–50).
+    pub max_reservations_per_member: i64,
 }
 
 impl Default for Settings {
@@ -95,6 +107,8 @@ impl Default for Settings {
             auto_backup_enabled: false,
             auto_backup_interval_hours: 24,
             auto_backup_keep: 14,
+            reservation_hold_days: 3,
+            max_reservations_per_member: 5,
         }
     }
 }
@@ -127,6 +141,14 @@ impl Settings {
         }
         if let Some(v) = get(SettingKey::AutoBackupKeep).and_then(|v| v.parse::<i64>().ok()) {
             s.auto_backup_keep = v.clamp(1, 365);
+        }
+        if let Some(v) = get(SettingKey::ReservationHoldDays).and_then(|v| v.parse::<i64>().ok()) {
+            s.reservation_hold_days = v.clamp(1, 60);
+        }
+        if let Some(v) =
+            get(SettingKey::MaxReservationsPerMember).and_then(|v| v.parse::<i64>().ok())
+        {
+            s.max_reservations_per_member = v.clamp(1, 50);
         }
         if let Some(v) = get(SettingKey::DefaultLanguage) {
             if let Some(lang) = crate::i18n::Language::parse(&v) {

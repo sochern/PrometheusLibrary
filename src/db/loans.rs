@@ -2,7 +2,7 @@
 
 use sqlx::{QueryBuilder, Sqlite, SqlitePool};
 
-use super::{books, members, now_local, settings, today_local};
+use super::{books, members, now_local, reservations, settings, today_local};
 use crate::error::{AppError, AppResult};
 use crate::models::{BookStatus, LoanDecision, LoanDetail, LoanPolicy, LoanStatus, NewLoan};
 
@@ -19,7 +19,8 @@ const DETAIL_FROM: &str = " FROM loans l
 
 /// Új kölcsönzés kiadása – teljes tranzakcióban, a kölcsönzési szabályokkal.
 pub async fn issue(pool: &SqlitePool, new: &NewLoan) -> AppResult<i64> {
-    let policy = settings::load(pool).await?.loan_policy();
+    let settings = settings::load(pool).await?;
+    let policy = settings.loan_policy();
     // `BEGIN IMMEDIATE`: az ellenőrzés és a beszúrás között más kapcsolat ne
     // tudjon ugyanarra a példányra kölcsönzést rögzíteni.
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
@@ -30,6 +31,16 @@ pub async fn issue(pool: &SqlitePool, new: &NewLoan) -> AppResult<i64> {
             .fetch_optional(&mut *tx)
             .await?
             .ok_or_else(|| AppError::not_found("err_member_not_found"))?;
+
+    // Lejárt félretartások lezárása, majd: a másnak félretett könyv nem adható ki.
+    reservations::expire_holds_conn(&mut tx, settings.reservation_hold_days).await?;
+    if let Some((_, holder_id, holder_name)) =
+        reservations::ready_holder(&mut tx, new.book_id).await?
+    {
+        if holder_id != new.member_id {
+            return Err(AppError::conflict("err_book_reserved").with_detail(holder_name));
+        }
+    }
 
     let (book_status_raw, book_title): (String, String) =
         sqlx::query_as("SELECT status, title FROM books WHERE id = ?1")
@@ -96,12 +107,22 @@ pub async fn issue(pool: &SqlitePool, new: &NewLoan) -> AppResult<i64> {
         .execute(&mut *tx)
         .await?;
 
+    // Az olvasó erre a könyvre szóló nyitott előjegyzése ezzel teljesült.
+    reservations::fulfill_for_member(&mut tx, new.book_id, new.member_id).await?;
+
     tx.commit().await?;
     Ok(result.last_insert_rowid())
 }
 
 /// Visszavétel: a kölcsönzés lezárása és a példány felszabadítása.
-pub async fn return_loan(pool: &SqlitePool, loan_id: i64, note: Option<&str>) -> AppResult<()> {
+/// Visszavétel. Ha a könyvre van várakozó, az első érvényes előjegyzés félre kerül,
+/// és ennek adatait adja vissza (a könyvtárosnak figyelmeztetni kell vele).
+pub async fn return_loan(
+    pool: &SqlitePool,
+    loan_id: i64,
+    note: Option<&str>,
+) -> AppResult<Option<crate::models::ReservationDetail>> {
+    let hold_days = settings::load(pool).await?.reservation_hold_days;
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
 
     let row: Option<(i64, Option<chrono::NaiveDateTime>, String)> = sqlx::query_as(
@@ -153,8 +174,19 @@ pub async fn return_loan(pool: &SqlitePool, loan_id: i64, note: Option<&str>) ->
         .execute(&mut *tx)
         .await?;
 
+    // A visszahozott, szabad könyv a várólista első érvényes tagjához kerül.
+    let promoted = if new_status == "available" {
+        reservations::promote_next(&mut tx, book_id, hold_days).await?
+    } else {
+        None
+    };
+    let detail = match promoted {
+        Some(id) => Some(reservations::get_conn_pub(&mut tx, id).await?),
+        None => None,
+    };
+
     tx.commit().await?;
-    Ok(())
+    Ok(detail)
 }
 
 /// Határidő-hosszabbítás (`+14` / `+30` nap, vagy beállítás szerinti érték).

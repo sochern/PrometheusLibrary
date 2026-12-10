@@ -163,6 +163,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .join("backups");
     let state = AppState::new(pool).with_backup_dir(backup_dir);
     prometheus_library::services::backup::spawn_scheduler(state.clone());
+    prometheus_library::db::reservations::spawn_housekeeping(state.pool.clone());
     let router = app(state);
 
     let addr = SocketAddr::from(([127, 0, 0, 1], port));

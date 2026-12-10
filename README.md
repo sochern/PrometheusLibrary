@@ -463,7 +463,8 @@ PrometheusLibrary/
 │       └── release.yml              # v* tag -> Windows ZIP + SHA256 + Release
 ├── migrations/
 │   ├── 20240101000000_init.sql      # séma + FTS5 + 22 kategória (3 nyelven)
-│   └── 20240102000000_members_fts_and_loan_guard.sql  # olvasókeresés (FTS5), egy aktív kölcsönzés/példány
+│   ├── 20240102000000_members_fts_and_loan_guard.sql  # olvasókeresés (FTS5), egy aktív kölcsönzés/példány
+│   └── 20240103000000_reservations.sql  # foglalások / várólista (új tábla)
 ├── static/                          # beágyazott webes felület (rust-embed)
 │   ├── index.html                   # oldalváz: oldalsáv, felső sáv, párbeszédpanelek
 │   ├── app.css                      # világos/sötét téma, reszponzív, nyomtatási nézet
@@ -586,3 +587,47 @@ A **Beállítások → Automatikus adatbázismentés** szekcióban kapcsolható 
   `GET/DELETE /api/backups/{név}`.
 * Visszaállítás: állítsa le a programot, csomagolja ki a zip-ből az `.sqlite` fájlt, és cserélje le vele a
   `data/library.sqlite` fájlt.
+
+## Foglalások / várólista
+
+Kikölcsönzött könyvre előjegyzés rögzíthető (könyvpanel → **Előjegyzés**). A várólista sorrendje a felvétel
+sorrendje.
+
+* **Visszavételkor figyelmeztetés:** ha a visszahozott könyvre van várakozó, a program felugró ablakban
+  jelzi, kinek kell félretenni (név, olvasójegy, telefon/e-mail, határidő). Ez minden visszavételi útvonalon
+  megjelenik (irányítópult, kölcsönzés, könyv- és olvasópanel, gyors visszavétel).
+* **Félretartás:** a könyv a beállított ideig (alapértelmezés: 3 nap) az előjegyzőé. Ez idő alatt másnak nem
+  adható ki; az előjegyzőnek kiadva a foglalás teljesül. A határidő lejártakor a foglalás lejár, és a
+  következő várakozó lép elő (10 percenként, illetve minden listázáskor/kiadáskor ellenőrzi).
+* **Szabályok:** csak kikölcsönzött (vagy másnak félretett) könyvre lehet előjegyezni; a nálam lévő könyvet
+  nem jegyezheti elő saját magának; egy olvasó egy könyvet egyszer jegyezhet elő; olvasónként korlátozható a
+  nyitott előjegyzések száma (alapértelmezés: 5); inaktív olvasó kimarad a sorból.
+* **Felület:** *Kölcsönzés → Foglalások* fül, az irányítópulton az „Átvételre váró foglalások” kártya,
+  a könyv- és olvasópanelen a várólista; lemondás bárhonnan.
+* **Beállítások:** félretartás napjai, max. előjegyzés olvasónként.
+* **API:** `GET/POST /api/reservations`, `POST /api/reservations/{id}/cancel`;
+  `POST /api/loans/{id}/return` válasza tartalmazza a `reservation` mezőt, ha van várakozó.
+
+### Adatbázis-változás (3. migráció)
+
+A `migrations/20240103000000_reservations.sql` **kizárólag új objektumokat hoz létre** (`reservations` tábla
+és négy index); a meglévő táblák (`books`, `members`, `loans`, `categories`, `settings`) szerkezete és
+adatai nem módosulnak. A migráció induláskor automatikusan lefut, a meglévő adatbázis veszteség nélkül
+frissül. A két új beállítás (`reservation_hold_days`, `max_reservations_per_member`) alapértéke a meglévő
+`settings` táblába kerül. Ajánlott frissítés előtt mentést készíteni (Beállítások → Mentés most).
+
+## Duplum-ellenőrzés új könyv felvételekor
+
+Új könyv felvételekor (Katalógus → Új könyv) a program már gépelés közben ellenőrzi, van-e hasonló könyv a
+katalógusban, és a mentés előtt figyelmeztet. A felvételt **nem tiltja** (egy címből több példány is lehet):
+a Mentés gombra először a figyelmeztetés jelenik meg, ugyanazokkal az adatokkal a második kattintás
+(„Mégis felveszem”) már rögzít. A találatból egy kattintással megnyitható a meglévő könyv.
+
+* **Azonos ISBN:** a kötőjelek, szóközök és a 10/13 jegyű alak különbsége nem számít
+  (`5-308-00287-8` ≙ `978-5-308-00287-1`).
+* **Azonos cím:** kis/nagybetű, írásjelek és (latin) ékezetek nélkül összevetve.
+* **Hasonló cím:** a szavak legalább 70%-a közös (a szórend nem számít); ha mindkét oldalon van szerző és
+  nincs közös név, nem számít duplumnak.
+* A találat mellett látszik, hogy a szerző azonos-e, a jelzet és a státusz is.
+* **API:** `POST /api/books/check-duplicates` (`{title, author, isbn, exclude_id}`); csak tájékoztat.
+* **Adatbázis-változás: nincs** – a meglévő oszlopokon és a `books_fts` indexen dolgozik.

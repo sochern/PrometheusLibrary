@@ -2,6 +2,7 @@
 
 pub mod backup;
 pub mod csv_import;
+pub mod duplicates;
 pub mod export;
 
 pub use csv_import::{

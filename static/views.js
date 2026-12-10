@@ -10,7 +10,12 @@ VIEWS.dashboard = {
   title: 'nav_dashboard',
   async render(root) {
     root.innerHTML = skeleton(6);
-    const data = await api('/dashboard');
+    const [data, readyRes] = await Promise.all([
+      api('/dashboard'),
+      api('/reservations?state=ready').catch(() => ({ items: [] })),
+    ]);
+    const ready = readyRes.items;
+    const readyById = new Map(ready.map((r) => [String(r.id), r]));
     const s = data.stats;
     state.counts.overdue = s.overdue_loans;
     updateNavBadges();
@@ -40,6 +45,17 @@ VIEWS.dashboard = {
             <span class="num mono">${c.total}</span></div>`).join('')
       : emptyState(t('no_results'));
 
+    const readyCard = ready.length ? `
+      <section class="card" style="margin-bottom:16px;border-color:var(--info)">
+        <div class="card-head"><h2>${icon('book')} ${esc(t('ready_reservations'))} <span class="badge info">${ready.length}</span></h2></div>
+        <ul class="list">${ready.map((r) => `
+          <li><div class="grow"><div><b>${esc(r.book_title)}</b> <span class="mono muted">${esc(r.location_code || '')}</span></div>
+            <div class="muted">${esc(t('held_for'))}: <b>${esc(r.member_name)}</b>${r.member_phone ? ' · ' + esc(r.member_phone) : ''}</div></div>
+            ${reservationBadge(r)}
+            <button type="button" class="btn btn-sm btn-primary" data-res-lend="${r.id}">${icon('circulation')} ${esc(t('borrow'))}</button>
+            <button type="button" class="btn btn-sm btn-icon" data-res-cancel="${r.id}" aria-label="${esc(t('cancel_reservation'))}">${icon('close')}</button></li>`).join('')}</ul>
+      </section>` : '';
+
     root.innerHTML = `
       <div class="grid kpis">
         ${kpi('', 'book', s.total_books, 'stat_total_books', 'catalog:')}
@@ -49,6 +65,7 @@ VIEWS.dashboard = {
         ${kpi('warn', 'clock', s.due_soon_loans, 'stat_due_soon', 'circulation:active')}
         ${kpi('', 'members', `${s.active_members}<small class="muted" style="font-size:.9rem;font-weight:500"> / ${s.total_members}</small>`, 'stat_members', 'members:')}
       </div>
+      ${readyCard}
       <div class="grid cols-2">
         <section class="card"><div class="card-head"><h2>${icon('alert')} ${esc(t('warnings_overdue'))}</h2></div>${warnList(data.overdue, 'no_warnings')}</section>
         <section class="card"><div class="card-head"><h2>${icon('clock')} ${esc(t('warnings_due_soon'))}</h2></div>${warnList(data.due_soon, 'no_warnings')}</section>
@@ -65,9 +82,13 @@ VIEWS.dashboard = {
       const ret = e.target.closest('[data-return]');
       if (ret) {
         e.stopPropagation();
-        if (await attempt(() => api(`/loans/${ret.dataset.return}/return`, { method: 'POST', body: {} }), 'loan_returned')) VIEWS.dashboard.render(root);
+        if (await returnLoan(ret.dataset.return)) VIEWS.dashboard.render(root);
         return;
       }
+      const resLend = e.target.closest('[data-res-lend]');
+      if (resLend) { if (await lendReservation(readyById.get(resLend.dataset.resLend))) VIEWS.dashboard.render(root); return; }
+      const resCancel = e.target.closest('[data-res-cancel]');
+      if (resCancel) { if (await cancelReservation(resCancel.dataset.resCancel)) VIEWS.dashboard.render(root); return; }
       const go = e.target.closest('[data-go]');
       if (go) {
         const [view, arg] = go.dataset.go.split(':');
@@ -283,6 +304,17 @@ async function openBookDrawer(id, onChange) {
     loanBox = `<div class="card card-pad" style="margin-bottom:16px;border-color:var(--warn)">${icon('alert')} ${esc(t('borrowed_without_loan'))}</div>`;
   }
 
+  const queue = detail.reservations || [];
+  const holder = queue.find((r) => r.status === 'ready');
+  const canReserve = b.status === 'borrowed' || !!holder;
+  const queueHtml = queue.length
+    ? `<ul class="list" style="border:1px solid var(--border);border-radius:10px">${queue.map((r) => `
+        <li><div class="grow"><b>${esc(r.member_name)}</b> <span class="mono muted">${esc(r.member_card)}</span>
+          <div style="margin-top:2px">${reservationBadge(r)}</div></div>
+          ${r.status === 'ready' ? `<button type="button" class="btn btn-sm btn-primary" data-act="res-lend" data-res="${r.id}">${icon('circulation')}</button>` : ''}
+          <button type="button" class="btn btn-sm btn-icon" data-act="res-cancel" data-res="${r.id}" aria-label="${esc(t('cancel_reservation'))}">${icon('close')}</button></li>`).join('')}</ul>`
+    : `<p class="muted">${esc(t('no_reservations'))}</p>`;
+
   const historyHtml = past.length
     ? `<ul class="list" style="border:1px solid var(--border);border-radius:10px">${past.slice(0, 15).map((l) => `
         <li><div class="grow"><b>${esc(l.member_name)}</b><div class="muted">${esc(fmtDate(l.borrowed_at))} → ${esc(fmtDate(l.returned_at))}</div></div></li>`).join('')}</ul>`
@@ -293,10 +325,12 @@ async function openBookDrawer(id, onChange) {
     drawer: true,
     body: `<div style="margin-bottom:14px">${statusBadge(b.status)}</div>${loanBox}
       <dl class="props">${props}</dl>
+      <h3 style="margin:22px 0 8px">${esc(t('waitlist'))}${queue.length ? ` <span class="badge info">${queue.length}</span>` : ''}</h3>${queueHtml}
       <h3 style="margin:22px 0 8px">${esc(t('history'))}</h3>${historyHtml}`,
     footer: `<div class="left">
         <button type="button" class="btn btn-danger" data-act="delete">${icon('trash')} ${esc(t('delete'))}</button></div>
-      ${b.status === 'available' ? `<button type="button" class="btn" data-act="lend">${icon('circulation')} ${esc(t('borrow'))}</button>` : ''}
+      ${canReserve ? `<button type="button" class="btn" data-act="reserve">${icon('clock')} ${esc(t('reserve'))}</button>` : ''}
+      ${b.status === 'available' && !holder ? `<button type="button" class="btn" data-act="lend">${icon('circulation')} ${esc(t('borrow'))}</button>` : ''}
       <button type="button" class="btn" data-act="label">${icon('tag')}</button>
       <button type="button" class="btn" data-act="status">${esc(t('status_change'))}</button>
       <button type="button" class="btn" data-act="duplicate">${icon('copy')}</button>
@@ -310,7 +344,14 @@ async function openBookDrawer(id, onChange) {
     else if (act === 'label') openLabelsDialog([b.id]);
     else if (act === 'status') openStatusDialog(b, refresh);
     else if (act === 'lend') { circ.pickBook = b; dlg.close(); circ.tab = 'active'; navigate('circulation'); }
-    else if (act === 'return') { if (await attempt(() => api(`/loans/${loan.id}/return`, { method: 'POST', body: {} }), 'loan_returned')) refresh(); }
+    else if (act === 'return') { if (await returnLoan(loan.id)) refresh(); }
+    else if (act === 'reserve') {
+      openMemberPicker(t('reserve_for_member'), async (m) => {
+        if (await attempt(() => api('/reservations', { method: 'POST', body: { book_id: b.id, member_id: m.id } }), 'reservation_created')) { dlg.close(); openBookDrawer(b.id, onChange); }
+      });
+    }
+    else if (act === 'res-lend') { if (await lendReservation(queue.find((r) => String(r.id) === e.target.closest('[data-res]').dataset.res))) refresh(); }
+    else if (act === 'res-cancel') { if (await cancelReservation(e.target.closest('[data-res]').dataset.res)) { dlg.close(); openBookDrawer(b.id, onChange); if (onChange) onChange(); } }
     else if (act === 'duplicate') {
       const created = await attempt(() => api(`/books/${b.id}/duplicate`, { method: 'POST' }));
       if (created) { dlg.close(); if (onChange) onChange(); openBookForm(created.book, onChange); }
@@ -362,6 +403,7 @@ function openBookForm(book, onSaved) {
       <label class="field">${esc(t('isbn'))}<input name="isbn" value="${val(b.isbn)}"></label>
       <label class="field">${esc(t('legacy_id'))}<input name="legacy_id" type="number" value="${val(b.legacy_id)}"></label>
       <label class="field span-all">${esc(t('note'))}<textarea name="note">${val(b.note)}</textarea></label>
+      <div id="dup-box" class="span-all" hidden></div>
       <p id="form-error" class="span-all" style="color:var(--danger);margin:0" hidden></p>
     </form>`,
     footer: `<button type="button" class="btn" data-close>${esc(t('cancel'))}</button>
@@ -376,10 +418,51 @@ function openBookForm(book, onSaved) {
     if (res) form.location_code.value = res.suggested_location;
   });
 
+  // Duplum-ellenőrzés új könyvnél: hasonló cím/ISBN esetén figyelmeztetés felvétel előtt.
+  let acknowledged = null; // az az űrlap-állapot, amelyet a felhasználó már tudomásul vett
+  const formKey = () => [form.title.value, form.author.value, form.isbn.value].map((v) => v.trim().toLowerCase()).join('|');
+  let checkSeq = 0;
+  const runDuplicateCheck = async () => {
+    const seq = ++checkSeq;
+    const title = form.title.value.trim();
+    const isbn = form.isbn.value.trim();
+    const box = $('#dup-box', dlg);
+    if (title.length < 3 && isbn.length < 8) { box.hidden = true; return []; }
+    let items = [];
+    try {
+      items = (await api('/books/check-duplicates', { method: 'POST', body: { title, author: strOrNull(form.author.value.trim()), isbn: strOrNull(isbn) } })).items;
+    } catch (_) { return []; } // az ellenőrzés hibája ne akadályozza a felvételt
+    if (seq !== checkSeq) return items;
+    renderDuplicateBox(box, items);
+    return items;
+  };
+  if (isNew) {
+    const live = debounce(runDuplicateCheck, 450);
+    ['title', 'author', 'isbn'].forEach((n) => form[n].addEventListener('input', () => {
+      live();
+      if (acknowledged && acknowledged !== formKey()) { acknowledged = null; $('#book-save', dlg).textContent = t('save'); }
+    }));
+    $('#dup-box', dlg).addEventListener('click', (e) => {
+      const open = e.target.closest('[data-open-dup]');
+      if (open) openBookDrawer(Number(open.dataset.openDup));
+    });
+  }
+
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const d = formToObject(form);
     if (!d.title) { const el = $('#form-error', dlg); el.textContent = t('err_title_required'); el.hidden = false; form.title.focus(); return; }
+
+    if (isNew && acknowledged !== formKey()) {
+      const matches = await runDuplicateCheck();
+      if (matches.length) {
+        // Első kattintás: figyelmeztetés. Ugyanezen adatokkal a második kattintás már rögzít.
+        acknowledged = formKey();
+        $('#book-save', dlg).textContent = t('add_anyway');
+        $('#dup-box', dlg).scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        return;
+      }
+    }
 
     const year = numOrNull(d.publish_year);
     // Az eredeti szöveges dátum ("1994-2005") megmarad, ha az évszámot nem módosították.
@@ -399,4 +482,24 @@ function openBookForm(book, onSaved) {
     $('#book-save', dlg).disabled = false;
     if (ok) { dlg.close(); if (onSaved) onSaved(); }
   });
+}
+
+/** A „hasonló könyv már van” figyelmeztetés kirajzolása az új könyv űrlapján. */
+function renderDuplicateBox(box, items) {
+  if (!items.length) { box.hidden = true; box.innerHTML = ''; return; }
+  const reasonClass = { isbn: 'danger', title_exact: 'warn', title_similar: 'info' };
+  box.hidden = false;
+  box.innerHTML = `<div class="card card-pad" style="border-color:var(--warn);background:var(--warn-soft)">
+    <div style="display:flex;gap:8px;align-items:center;font-weight:600">${icon('alert')} ${esc(t('duplicate_warning_title'))}</div>
+    <p class="muted" style="margin:6px 0 10px;font-size:.88rem">${esc(t('duplicate_warning_hint'))}</p>
+    <ul class="list" style="background:var(--surface);border:1px solid var(--border);border-radius:10px">${items.map((m) => `
+      <li><div class="grow"><b>${esc(m.book.title)}</b>
+        <div class="muted">${esc([m.book.author, m.book.publisher, m.book.publish_year].filter(Boolean).join(' · '))}${m.book.isbn ? ` · <span class="mono">${esc(m.book.isbn)}</span>` : ''}</div>
+        <div style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap">
+          <span class="badge ${reasonClass[m.reason] || ''}">${esc(t('dup_reason_' + m.reason))}</span>
+          ${m.same_author === null || m.same_author === undefined ? '' : `<span class="badge">${esc(t(m.same_author ? 'dup_same_author' : 'dup_other_author'))}</span>`}
+          ${statusBadge(m.book.status)}</div></div>
+        <span class="mono muted">${esc(m.book.location_code || '')}</span>
+        <button type="button" class="btn btn-sm" data-open-dup="${m.book.id}">${esc(t('book_details'))}</button></li>`).join('')}</ul>
+  </div>`;
 }

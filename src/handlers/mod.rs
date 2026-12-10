@@ -84,6 +84,7 @@ pub fn router(state: AppState) -> Router {
         .route("/books/{id}/duplicate", post(api::duplicate_book))
         .route("/books/{id}/label", get(api::book_label))
         .route("/books/labels", get(api::book_labels))
+        .route("/books/check-duplicates", post(api::check_duplicates))
         // Olvasók
         .route("/members", get(api::list_members).post(api::create_member))
         .route(
@@ -109,6 +110,11 @@ pub fn router(state: AppState) -> Router {
         .route("/inventory", get(api::inventory))
         // Beállítások
         .route("/settings", get(api::get_settings).put(api::put_settings))
+        .route(
+            "/reservations",
+            get(api::list_reservations).post(api::create_reservation),
+        )
+        .route("/reservations/{id}/cancel", post(api::cancel_reservation))
         .route("/backup", get(api::download_backup))
         .route("/backups", get(api::list_backups).post(api::create_backup))
         .route(

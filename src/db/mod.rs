@@ -5,6 +5,7 @@ pub mod categories;
 pub mod loans;
 pub mod members;
 pub mod reports;
+pub mod reservations;
 pub mod settings;
 
 #[cfg(test)]

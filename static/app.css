@@ -240,6 +240,7 @@ td .sub { color: var(--muted); font-size: .84rem; }
 .tabs button[aria-selected="true"] { color: var(--accent); border-color: var(--accent); }
 .tabs .n { background: var(--surface-2); border-radius: 99px; padding: 0 8px; font-size: .78rem; margin-left: 6px; }
 .tabs .n.danger { background: var(--danger-soft); color: var(--danger); }
+.tabs .n.info { background: var(--info-soft); color: var(--info); }
 
 .picker { position: relative; }
 .picker-results { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 15; max-height: 300px; overflow: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow-lg); }
